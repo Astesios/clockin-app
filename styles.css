@@ -983,10 +983,10 @@ html[data-theme="light"] .theme-btn .icon-sun {
 }
 
 .clock-sec {
-  margin-left: 7px;
+  margin-left: 0;
   color: var(--plate-ink-3);
-  font-size: 0.26em;
-  letter-spacing: -0.02em;
+  font-size: 1em;
+  letter-spacing: inherit;
 }
 
 @keyframes blink {
