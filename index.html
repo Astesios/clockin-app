@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>打卡 · 工时簿</title>
+  <meta name="description" content="记录每天上下班打卡与月度净工时的离线 PWA。每日目标 8.5 小时，固定休息 2 小时，支持请假与月度达标提醒。">
+  <meta name="theme-color" content="#111317">
+  <meta name="color-scheme" content="dark light">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="打卡">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <script>
+    (() => {
+      let theme = null;
+      try { theme = localStorage.getItem("clockin.theme"); } catch {}
+      if (theme !== "light" && theme !== "dark") {
+        theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      document.documentElement.dataset.theme = theme;
+    })();
+  </script>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="bg" aria-hidden="true">
+    <span class="blob blob-1"></span>
+    <span class="blob blob-2"></span>
+    <span class="blob blob-3"></span>
+    <span class="bg-grid"></span>
+    <span class="bg-grain"></span>
+  </div>
+  <div class="cursor-glow" id="cursor-glow" aria-hidden="true"></div>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+
+  <div class="app" id="app">
+    <header class="topbar reveal" style="--i:0">
+      <a class="brand" href="./" aria-label="打卡 · 工时簿">
+        <img class="brand-logo" src="./icons/icon-192.png" width="38" height="38" alt="">
+        <span class="brand-text">
+          <strong>打卡</strong>
+          <span>工时簿</span>
+        </span>
+      </a>
+      <div class="topbar-actions">
+        <span class="net-pill" id="net-pill" hidden>
+          <span class="net-dot"></span>
+          <span id="net-text">离线可用</span>
+        </span>
+        <button class="icon-btn" id="install-btn" data-action="install" aria-label="安装应用" title="安装到主屏幕" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-install"></use></svg>
+        </button>
+        <button class="icon-btn theme-btn" id="theme-toggle" data-action="theme" aria-label="切换浅色或深色主题" title="切换主题">
+          <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
+          <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="shell">
+      <section class="hero-grid">
+        <article class="card today-card reveal" id="card-today" style="--i:1"></article>
+        <article class="card month-card reveal" id="card-month" style="--i:2"></article>
+      </section>
+
+      <section class="lower-grid">
+        <article class="card calendar-card reveal" id="card-calendar" style="--i:3"></article>
+        <aside class="side-stack">
+          <article class="card records-card reveal" id="card-records" style="--i:4"></article>
+          <article class="card data-card reveal" id="card-data" style="--i:5">
+            <header class="card-head">
+              <div>
+                <p class="eyebrow">BACKUP</p>
+                <h2 class="card-title">数据与备份</h2>
+              </div>
+            </header>
+            <p class="data-desc"><strong>WorkLog.csv</strong> 用于同步记录；JSON 用于完整备份。所有数据只保存在当前浏览器，换设备时导入恢复。</p>
+            <div class="data-actions">
+              <button type="button" class="btn ghost sm" data-action="export-csv">
+                <svg class="icon" aria-hidden="true"><use href="#i-table"></use></svg><span>导出 WorkLog.csv</span>
+              </button>
+              <button type="button" class="btn ghost sm" data-action="export-json">
+                <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg><span>导出 JSON 备份</span>
+              </button>
+              <button type="button" class="btn ghost sm" data-action="import">
+                <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg><span>导入 CSV / JSON</span>
+              </button>
+            </div>
+            <button type="button" class="link-btn danger" data-action="reset">清空本机数据</button>
+          </article>
+        </aside>
+      </section>
+
+      <footer class="footer reveal" style="--i:6">
+        <p>每天 8.5 小时，稳稳达成。</p>
+        <p>本地优先 · 离线可用 · 数据只保存在本机</p>
+      </footer>
+    </main>
+  </div>
+
+  <dialog class="modal" id="day-dialog" aria-labelledby="day-title">
+    <form class="modal-card" id="day-form" novalidate>
+      <header class="modal-head">
+        <div>
+          <p class="eyebrow" id="day-eyebrow">EDIT RECORD</p>
+          <h2 class="modal-title" id="day-title">编辑记录</h2>
+        </div>
+        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="关闭">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+
+      <label class="switch-row" id="leave-row">
+        <input type="checkbox" id="day-leave">
+        <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+        <span class="switch-text"><strong>请假</strong><span>计入 8.5h，无需上下班打卡</span></span>
+      </label>
+
+      <div class="field-grid">
+        <label class="field">
+          <span>上班时间</span>
+          <input type="time" id="day-in" step="60">
+        </label>
+        <label class="field">
+          <span>下班时间</span>
+          <input type="time" id="day-out" step="60">
+        </label>
+      </div>
+
+      <p class="hint-line" id="day-hint"></p>
+      <p class="hint-line hint-warn" id="day-warning" hidden></p>
+      <div class="net-preview" id="day-preview"></div>
+      <p class="form-error" id="day-error" role="alert"></p>
+
+      <footer class="modal-actions">
+        <button type="button" class="btn ghost danger" id="day-delete">删除</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-action="close-dialog">取消</button>
+        <button type="submit" class="btn primary">保存</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="modal modal-small" id="confirm-dialog" aria-labelledby="confirm-title">
+    <div class="modal-card">
+      <div class="confirm-icon" aria-hidden="true">
+        <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+      </div>
+      <h2 class="modal-title" id="confirm-title"></h2>
+      <p class="confirm-message" id="confirm-message"></p>
+      <footer class="modal-actions">
+        <button type="button" class="btn ghost" id="confirm-cancel">取消</button>
+        <button type="button" class="btn primary" id="confirm-ok">确定</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog class="modal modal-small" id="import-dialog" aria-labelledby="import-title">
+    <div class="modal-card">
+      <div class="confirm-icon" aria-hidden="true">
+        <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg>
+      </div>
+      <h2 class="modal-title" id="import-title">导入备份</h2>
+      <p class="confirm-message" id="import-message"></p>
+      <p class="import-file" id="import-file-name"></p>
+      <footer class="modal-actions">
+        <button type="button" class="btn ghost" id="import-cancel">取消</button>
+        <button type="button" class="btn ghost danger" id="import-replace">覆盖导入</button>
+        <button type="button" class="btn primary" id="import-merge">合并导入</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <input type="file" id="import-file" accept=".csv,.json,text/csv,application/json" hidden>
+  <div class="toast-stack" id="toasts" role="status" aria-live="polite"></div>
+
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.2 15.2A8.4 8.4 0 0 1 8.8 3.8 8.5 8.5 0 1 0 20.2 15.2Z"/></symbol>
+    <symbol id="i-install" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v6m0 0 2.2-2.2M12 13l-2.2-2.2M9.5 19h5"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4l10.2-10.2a2 2 0 0 0 0-2.8l-1.2-1.2a2 2 0 0 0-2.8 0L4 16v4Z"/><path d="m13.2 6.8 4 4"/></symbol>
+    <symbol id="i-umbrella" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 18 0Z"/><path d="M12 12v6.5a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-login" viewBox="0 0 24 24"><path d="M14 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M3 12h11m0 0-4-4m4 4-4 4"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M21 12H10m0 0 4-4m-4 4 4 4"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0 4 4m-4-4-4 4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 4v16M15 4v16"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 3.5c0 1-1 1.2-1 2.2M12 3.5c0 1-1 1.2-1 2.2"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  </svg>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
