@@ -26,6 +26,21 @@ import {
 } from "./core.js";
 import { DATA_KEY, THEME_KEY, loadData, saveData, saveTheme } from "./store.js";
 import { WORKLOG_FILENAME, parseWorkLogCsv, recordsToCsv } from "./backup.js";
+import {
+  SYNC_CONFIG_KEY,
+  SyncRequestError,
+  canonicalDataString,
+  clearSyncConfig,
+  decryptSyncData,
+  encryptSyncData,
+  fetchRemoteSync,
+  loadSyncConfig,
+  normalizeWorkerBase,
+  planSync,
+  pushRemoteSync,
+  recordCount,
+  saveSyncConfig,
+} from "./sync.js";
 
 const $ = (id) => document.getElementById(id);
 const REDUCED_MOTION = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -45,11 +60,20 @@ const state = {
   swReady: false,
   confirmResolve: null,
   lastCursorEvent: null,
+  syncConfig: loadSyncConfig(),
+  syncStatus: "idle",
+  syncError: "",
+  syncBusy: false,
+  syncAgain: false,
+  syncTimer: null,
+  syncGeneration: 0,
+  syncPending: null,
 };
 
 state.now = new Date();
 state.viewYear = state.now.getFullYear();
 state.viewMonth = state.now.getMonth();
+state.syncStatus = state.syncConfig ? "idle" : "unconfigured";
 
 /* Helpers ------------------------------------------------------------------ */
 
@@ -863,7 +887,542 @@ function commit(nextData, { celebrate = true } = {}) {
   }
   state.data = nextData;
   renderAll({ celebrate });
+  markLocalDataDirty();
   return true;
+}
+
+
+/* Cloud sync --------------------------------------------------------------- */
+
+function formatSyncTimestamp(value) {
+  const date = new Date(value);
+  if (!value || Number.isNaN(date.getTime())) return "";
+  return date.toLocaleString("zh-CN", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function syncStatusLabel() {
+  if (!state.syncConfig) return "未配置";
+  switch (state.syncStatus) {
+    case "syncing":
+      return "同步中…";
+    case "synced": {
+      const when = formatSyncTimestamp(state.syncConfig.lastSyncedAt);
+      return when ? `已同步 · ${when}` : "已同步";
+    }
+    case "error":
+      return "同步失败";
+    case "conflict":
+      return "需要处理冲突";
+    case "offline":
+      return "离线 · 待同步";
+    default:
+      return "等待同步";
+  }
+}
+
+function updateSyncUi() {
+  const config = state.syncConfig;
+  const status = config ? state.syncStatus : "unconfigured";
+  const row = $("sync-row");
+  if (row) {
+    row.dataset.state = status;
+    row.title = status === "error" || status === "conflict" ? state.syncError || "" : "";
+  }
+  const statusText = $("sync-status-text");
+  if (statusText) statusText.textContent = syncStatusLabel();
+  const manage = $("sync-manage");
+  if (manage) {
+    const conflict = state.syncStatus === "conflict" && Boolean(state.syncPending);
+    manage.dataset.action = conflict ? "sync-resolve" : "sync-settings";
+    manage.textContent = conflict ? "处理" : config ? "设置" : "配置";
+  }
+  const reset = $("reset-data");
+  if (reset) reset.textContent = config ? "清空本机与云端数据" : "清空本机数据";
+  const dialogStatus = $("sync-dialog-status");
+  if (dialogStatus) dialogStatus.dataset.state = status;
+  const dialogStatusText = $("sync-dialog-status-text");
+  if (dialogStatusText) dialogStatusText.textContent = syncStatusLabel();
+}
+
+function setSyncFormError(message) {
+  const el = $("sync-error");
+  if (el) el.textContent = message || "";
+}
+
+function openSyncSettings() {
+  const config = loadSyncConfig();
+  state.syncConfig = config;
+  if (!config) state.syncStatus = "unconfigured";
+  $("sync-worker-url").value = config?.workerUrl ?? "";
+  $("sync-key").value = config?.syncKey ?? "";
+  $("sync-passphrase").value = "";
+  $("sync-passphrase-confirm").value = "";
+  $("sync-passphrase-fields").hidden = Boolean(config);
+  $("sync-disconnect").hidden = !config;
+  $("sync-save").textContent = config ? "保存并同步" : "启用云同步";
+  $("sync-hint").textContent = config
+    ? "端到端加密已启用，加密口令只保存在本机。当前版本不支持在界面更换口令。"
+    : "加密口令只保存在本机，Worker 和 GitHub 看不到明文。忘记口令后云端数据无法恢复。";
+  setSyncFormError(state.syncError || "");
+  updateSyncUi();
+  showModal($("sync-dialog"));
+}
+
+function saveSyncForm() {
+  const previous = loadSyncConfig();
+  let workerUrl;
+  try {
+    workerUrl = normalizeWorkerBase($("sync-worker-url").value);
+  } catch (error) {
+    setSyncFormError(error.message);
+    return;
+  }
+  const syncKey = $("sync-key").value.trim();
+  if (!syncKey) {
+    setSyncFormError("请填写同步访问密钥。");
+    return;
+  }
+
+  let passphrase;
+  if (previous) {
+    passphrase = previous.passphrase;
+  } else {
+    passphrase = $("sync-passphrase").value;
+    if (passphrase.length < 8) {
+      setSyncFormError("加密口令至少需要 8 位。");
+      return;
+    }
+    if (passphrase !== $("sync-passphrase-confirm").value) {
+      setSyncFormError("两次输入的加密口令不一致。");
+      return;
+    }
+  }
+
+  const connectionChanged =
+    !previous || previous.workerUrl !== workerUrl || previous.syncKey !== syncKey;
+  const next = {
+    version: 1,
+    workerUrl,
+    syncKey,
+    passphrase,
+    lastSha: connectionChanged ? null : previous.lastSha,
+    lastSyncedAt: connectionChanged ? null : previous.lastSyncedAt,
+    dirty: connectionChanged ? recordCount(state.data) > 0 : previous.dirty,
+  };
+
+  try {
+    saveSyncConfig(next);
+  } catch {
+    setSyncFormError("无法写入本机同步配置。");
+    return;
+  }
+  state.syncConfig = next;
+  state.syncStatus = "idle";
+  state.syncError = "";
+  state.syncPending = null;
+  state.syncGeneration += 1;
+  state.syncAgain = false;
+  closeDialog("sync-dialog");
+  updateSyncUi();
+  syncNow({ manual: true });
+}
+
+async function disconnectSync() {
+  const ok = await confirmAction({
+    title: "断开云同步？",
+    message: "本机数据会保留，云端加密数据也会保留；之后可以重新连接。",
+    confirmLabel: "断开",
+    tone: "danger",
+  });
+  if (!ok) return;
+
+  clearSyncConfig();
+  state.syncConfig = null;
+  state.syncStatus = "unconfigured";
+  state.syncError = "";
+  state.syncPending = null;
+  state.syncGeneration += 1;
+  state.syncAgain = false;
+  if (state.syncTimer) {
+    clearTimeout(state.syncTimer);
+    state.syncTimer = null;
+  }
+  closeDialog("sync-dialog");
+  updateSyncUi();
+  showToast("已断开云同步，本机与云端数据均保留。", { tone: "info", iconName: "cloud" });
+}
+
+function markLocalDataDirty() {
+  const config = loadSyncConfig();
+  if (!config) {
+    if (state.syncConfig) {
+      state.syncConfig = null;
+      state.syncStatus = "unconfigured";
+      updateSyncUi();
+    }
+    return;
+  }
+  if (!config.dirty) {
+    config.dirty = true;
+    try {
+      saveSyncConfig(config);
+    } catch {
+      state.syncError = "无法记录待同步状态。";
+      updateSyncUi();
+      return;
+    }
+  }
+  state.syncConfig = config;
+  if (state.syncPending) {
+    state.syncStatus = "conflict";
+  } else {
+    if (!state.syncBusy) state.syncStatus = "idle";
+    state.syncError = "";
+  }
+  updateSyncUi();
+  if (!state.syncPending) scheduleSync();
+}
+
+function scheduleSync(delay = 450) {
+  const config = loadSyncConfig();
+  if (!config) return;
+  if (state.syncPending) return;
+  if (!navigator.onLine) {
+    if (state.syncStatus !== "conflict") {
+      state.syncStatus = "offline";
+      updateSyncUi();
+    }
+    return;
+  }
+  if (state.syncTimer) clearTimeout(state.syncTimer);
+  state.syncTimer = window.setTimeout(() => {
+    state.syncTimer = null;
+    syncNow();
+  }, delay);
+}
+
+function describeSyncError(error) {
+  if (error instanceof SyncRequestError) {
+    switch (error.code) {
+      case "unauthorized":
+        return "同步访问密钥不正确。";
+      case "origin_not_allowed":
+        return "Worker 拒绝了当前网页来源。";
+      case "network":
+        return "无法连接同步服务。";
+      case "timeout":
+        return "连接同步服务超时。";
+      case "not_found":
+        return "Worker 地址或数据仓库不存在。";
+      case "not_configured":
+        return "Worker 尚未配置必要的环境变量。";
+      case "conflict":
+        return "云端数据在同步过程中发生变化。";
+      case "github_read_failed":
+      case "github_write_failed":
+      case "github_unreachable":
+      case "github_timeout":
+        return "Worker 访问 GitHub 失败，请检查 fine-grained PAT 和仓库权限。";
+      case "invalid_envelope":
+      case "invalid_body":
+        return "同步数据被 Worker 拒绝。";
+      case "payload_too_large":
+        return "同步数据超过 Worker 的大小限制。";
+      default:
+        if (error.status === 401) return "同步访问密钥不正确。";
+        if (error.status === 403) return "Worker 拒绝了当前请求。";
+        if (error.status === 404) return "Worker 地址或数据仓库不存在。";
+        if (error.status === 409) return "云端数据在同步过程中发生变化。";
+        if (error.status === 413) return "同步数据超过 Worker 的大小限制。";
+        if (error.status >= 500) return "同步服务暂时不可用。";
+        return error.message || "同步服务返回错误。";
+    }
+  }
+  if (error instanceof Error) return error.message;
+  return "同步失败。";
+}
+
+function applyRemoteData(remoteData, remoteSha) {
+  try {
+    saveData(remoteData);
+  } catch {
+    state.syncStatus = "error";
+    state.syncError = "无法写入本机存储。";
+    updateSyncUi();
+    showToast("无法写入云端数据：本机存储失败。", { tone: "danger" });
+    return false;
+  }
+  state.data = remoteData;
+  const latest = loadSyncConfig();
+  if (latest) {
+    latest.lastSha = remoteSha ?? null;
+    latest.lastSyncedAt = new Date().toISOString();
+    latest.dirty = false;
+    try {
+      saveSyncConfig(latest);
+    } catch {
+      // The data is already on this device; next sync will re-check.
+    }
+    state.syncConfig = latest;
+    state.syncStatus = "synced";
+  } else {
+    state.syncConfig = null;
+    state.syncStatus = "unconfigured";
+  }
+  state.syncPending = null;
+  state.syncError = "";
+  closeDialog("sync-dialog");
+  closeDialog("sync-conflict-dialog");
+  renderAll({ celebrate: false });
+  updateSyncUi();
+  showToast(`已使用云端数据 · ${recordCount(remoteData)} 天。`, {
+    tone: "success",
+    iconName: "cloud",
+  });
+  return true;
+}
+
+function presentSyncConflict() {
+  if (!state.syncPending) return;
+  if ($("sync-dialog")?.open) closeDialog("sync-dialog");
+  $("sync-conflict-message").textContent =
+    "本机与云端都有尚未同步的修改。选择前不会覆盖任何一方。";
+  $("sync-conflict-detail").textContent =
+    `本机 ${recordCount(state.data)} 天 · 云端 ${recordCount(state.syncPending.remoteData || {})} 天`;
+  if (!$("sync-conflict-dialog").open) showModal($("sync-conflict-dialog"));
+}
+
+function resolveSyncWithRemote() {
+  const pending = state.syncPending;
+  if (!pending) {
+    closeDialog("sync-conflict-dialog");
+    return;
+  }
+  applyRemoteData(pending.remoteData, pending.remoteSha);
+}
+
+async function resolveSyncWithLocal() {
+  const pending = state.syncPending;
+  if (!pending) {
+    closeDialog("sync-conflict-dialog");
+    return;
+  }
+  const config = loadSyncConfig();
+  if (!config) {
+    state.syncPending = null;
+    closeDialog("sync-conflict-dialog");
+    updateSyncUi();
+    return;
+  }
+  config.lastSha = pending.remoteSha ?? null;
+  config.dirty = true;
+  try {
+    saveSyncConfig(config);
+  } catch {
+    showToast("无法写入本机同步状态。", { tone: "danger" });
+    return;
+  }
+  state.syncConfig = config;
+  state.syncPending = null;
+  state.syncStatus = "idle";
+  state.syncError = "";
+  closeDialog("sync-conflict-dialog");
+  updateSyncUi();
+  await syncNow({ manual: true });
+}
+
+function dismissSyncConflict() {
+  closeDialog("sync-conflict-dialog");
+  if (state.syncPending) state.syncStatus = "conflict";
+  updateSyncUi();
+}
+
+async function syncNow({ manual = false } = {}) {
+  if (state.syncTimer) {
+    clearTimeout(state.syncTimer);
+    state.syncTimer = null;
+  }
+  if (state.syncBusy) {
+    state.syncAgain = true;
+    return;
+  }
+
+  let config = loadSyncConfig();
+  if (!config) {
+    state.syncConfig = null;
+    state.syncStatus = "unconfigured";
+    state.syncError = "";
+    updateSyncUi();
+    return;
+  }
+  state.syncConfig = config;
+
+  if (!navigator.onLine) {
+    if (state.syncStatus !== "conflict") {
+      state.syncStatus = "offline";
+      updateSyncUi();
+      if (manual) showToast("当前离线，连接网络后再同步。", { tone: "warning" });
+    }
+    return;
+  }
+
+  const generation = state.syncGeneration;
+  state.syncBusy = true;
+  state.syncAgain = false;
+  state.syncStatus = "syncing";
+  state.syncError = "";
+  updateSyncUi();
+
+  try {
+    const localSnapshot = canonicalDataString(state.data);
+    const remote = await fetchRemoteSync(config);
+    if (generation !== state.syncGeneration) return;
+    if (!remote || typeof remote !== "object") {
+      throw new Error("同步服务返回了无效响应。");
+    }
+    if (remote.envelope && !remote.sha) {
+      throw new Error("云端数据缺少版本信息。");
+    }
+    if (remote.sha && !remote.envelope) {
+      throw new Error("云端数据响应不完整。");
+    }
+    const remoteData = remote.envelope
+      ? await decryptSyncData(remote.envelope, config.passphrase)
+      : null;
+    if (generation !== state.syncGeneration) return;
+    if (canonicalDataString(state.data) !== localSnapshot) {
+      state.syncStatus = "idle";
+      state.syncAgain = true;
+      return;
+    }
+
+    const plan = planSync({
+      local: state.data,
+      remote: remoteData,
+      remoteSha: remote.sha,
+      lastSha: config.lastSha,
+      dirty: config.dirty,
+    });
+
+    if (plan.action === "mark-synced") {
+      config.lastSha = plan.sha ?? null;
+      config.lastSyncedAt = new Date().toISOString();
+      config.dirty = false;
+      saveSyncConfig(config);
+      state.syncConfig = config;
+      state.syncPending = null;
+      state.syncStatus = "synced";
+      state.syncError = "";
+      if (manual) showToast("云同步已完成。", { tone: "success", iconName: "cloud" });
+      return;
+    }
+
+    if (plan.action === "adopt") {
+      if (!remoteData) throw new Error("云端数据为空，无法恢复。");
+      applyRemoteData(remoteData, remote.sha);
+      return;
+    }
+
+    if (plan.action === "conflict") {
+      state.syncPending = {
+        remoteData,
+        remoteSha: remote.sha ?? null,
+        envelope: remote.envelope,
+      };
+      state.syncStatus = "conflict";
+      state.syncError = "";
+      if ($("sync-dialog")?.open) closeDialog("sync-dialog");
+      updateSyncUi();
+      presentSyncConflict();
+      return;
+    }
+
+    const envelope = await encryptSyncData(
+      state.data,
+      config.passphrase,
+      remote.envelope
+        ? { salt: remote.envelope.salt, iterations: remote.envelope.iterations }
+        : {},
+    );
+    if (generation !== state.syncGeneration) return;
+    if (canonicalDataString(state.data) !== localSnapshot) {
+      state.syncStatus = "idle";
+      state.syncAgain = true;
+      return;
+    }
+
+    let pushed;
+    try {
+      pushed = await pushRemoteSync(config, plan.baseSha, envelope);
+    } catch (error) {
+      if (
+        error instanceof SyncRequestError &&
+        (error.code === "conflict" || error.status === 409)
+      ) {
+        if (generation !== state.syncGeneration) return;
+        state.syncStatus = "idle";
+        state.syncAgain = true;
+        return;
+      }
+      throw error;
+    }
+    if (generation !== state.syncGeneration) return;
+
+    const latest = loadSyncConfig();
+    if (!latest) {
+      state.syncConfig = null;
+      state.syncStatus = "unconfigured";
+      return;
+    }
+    latest.lastSha = pushed.sha;
+    latest.lastSyncedAt = new Date().toISOString();
+    const stillSame = canonicalDataString(state.data) === localSnapshot;
+    latest.dirty = !stillSame;
+    saveSyncConfig(latest);
+    state.syncConfig = latest;
+    state.syncPending = null;
+    state.syncError = "";
+    if (!stillSame) {
+      state.syncStatus = "idle";
+      state.syncAgain = true;
+      return;
+    }
+    state.syncStatus = "synced";
+    if (manual) showToast("云同步已完成。", { tone: "success", iconName: "cloud" });
+  } catch (error) {
+    if (generation !== state.syncGeneration) return;
+    const message = describeSyncError(error);
+    state.syncStatus = "error";
+    state.syncError = message;
+    state.syncConfig = loadSyncConfig();
+    if (manual) showToast(`云同步失败：${message}`, { tone: "danger" });
+    if ($("sync-dialog")?.open) setSyncFormError(message);
+  } finally {
+    state.syncBusy = false;
+    updateSyncUi();
+    if (state.syncAgain) {
+      state.syncAgain = false;
+      scheduleSync(80);
+    }
+  }
+}
+
+function initCloudSync() {
+  state.syncConfig = loadSyncConfig();
+  state.syncStatus = state.syncConfig ? "idle" : "unconfigured";
+  updateSyncUi();
+  if (!state.syncConfig) return;
+  if (navigator.onLine) scheduleSync(300);
+  else {
+    state.syncStatus = "offline";
+    updateSyncUi();
+  }
 }
 
 /* Punching and leave ------------------------------------------------------- */
@@ -1234,7 +1793,10 @@ function openImportDialog(fileName, data) {
   const isCsv = /\.csv$/i.test(fileName);
   $("import-title").textContent = isCsv ? "导入 WorkLog.csv" : "导入 JSON 备份";
   $("import-file-name").textContent = fileName;
-  $("import-message").textContent = `检测到 ${count} 条记录。选择合并会保留现有数据并用同日期的新记录覆盖；覆盖导入会替换全部本机数据。`;
+  const syncOn = Boolean(loadSyncConfig());
+  $("import-message").textContent =
+    `检测到 ${count} 条记录。选择合并会保留现有数据并用同日期的新记录覆盖；覆盖导入会替换全部本机数据。` +
+    (syncOn ? "云同步开启时，导入结果也会更新云端加密数据。" : "");
   showModal($("import-dialog"));
 }
 
@@ -1263,6 +1825,7 @@ function applyImport(mode) {
   const count = Object.keys(pending.data.records).length;
   closeImportDialog();
   renderAll({ celebrate: false });
+  markLocalDataDirty();
   showToast(
     mode === "replace" ? `已覆盖导入 ${count} 条记录。` : `已合并导入 ${count} 条记录。`,
     { tone: "success", iconName: "check" },
@@ -1270,9 +1833,12 @@ function applyImport(mode) {
 }
 
 async function resetAllData() {
+  const syncOn = Boolean(loadSyncConfig());
   const ok = await confirmAction({
-    title: "清空本机数据？",
-    message: "所有打卡记录、请假和统计都会清空，且无法恢复。建议先导出 WorkLog.csv 或 JSON 备份。",
+    title: syncOn ? "清空本机与云端数据？" : "清空本机数据？",
+    message: syncOn
+      ? "所有打卡记录、请假和统计都会清空，并同步清空云端加密数据，且无法恢复。建议先导出 JSON 备份。"
+      : "所有打卡记录、请假和统计都会清空，且无法恢复。建议先导出 WorkLog.csv 或 JSON 备份。",
     confirmLabel: "清空",
     tone: "danger",
   });
@@ -1289,7 +1855,11 @@ async function resetAllData() {
   state.viewYear = state.now.getFullYear();
   state.viewMonth = state.now.getMonth();
   renderAll({ celebrate: false });
-  showToast("已清空本机数据。", { tone: "info", iconName: "trash" });
+  markLocalDataDirty();
+  showToast(
+    loadSyncConfig() ? "已清空本机数据，云端将在同步后清空。" : "已清空本机数据。",
+    { tone: "info", iconName: "trash" },
+  );
 }
 
 function handleFileImport(file) {
@@ -1694,6 +2264,13 @@ async function handleAction(action, target, event) {
     case "reset":
       await resetAllData();
       break;
+    case "sync-settings":
+      openSyncSettings();
+      break;
+    case "sync-resolve":
+      if (state.syncPending) presentSyncConflict();
+      else openSyncSettings();
+      break;
     case "close-dialog": {
       const dialog = target.closest("dialog");
       if (dialog?.id === "confirm-dialog") settleConfirm(false);
@@ -1738,6 +2315,15 @@ function init() {
     handleFileImport(file);
   });
 
+  $("sync-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    saveSyncForm();
+  });
+  $("sync-disconnect").addEventListener("click", disconnectSync);
+  $("sync-conflict-later").addEventListener("click", dismissSyncConflict);
+  $("sync-conflict-remote").addEventListener("click", resolveSyncWithRemote);
+  $("sync-conflict-local").addEventListener("click", resolveSyncWithLocal);
+
   document.querySelectorAll("dialog.modal").forEach((dialog) => {
     dialog.addEventListener("click", (event) => {
       if (event.target !== dialog) return;
@@ -1752,11 +2338,26 @@ function init() {
         state.confirmResolve = null;
         resolve(false);
       }
+      if (dialog.id === "sync-dialog") {
+        $("sync-key").value = "";
+        $("sync-passphrase").value = "";
+        $("sync-passphrase-confirm").value = "";
+        setSyncFormError("");
+      }
     });
   });
 
-  window.addEventListener("online", updateNetworkUi);
-  window.addEventListener("offline", updateNetworkUi);
+  window.addEventListener("online", () => {
+    updateNetworkUi();
+    if (state.syncConfig) scheduleSync(100);
+  });
+  window.addEventListener("offline", () => {
+    updateNetworkUi();
+    if (state.syncConfig && !state.syncPending) {
+      state.syncStatus = "offline";
+      updateSyncUi();
+    }
+  });
   window.addEventListener("resize", () => {
     if (confettiParticles.length) resizeConfetti();
   });
@@ -1773,6 +2374,20 @@ function init() {
       if (event.newValue === "light" || event.newValue === "dark") {
         applyTheme(event.newValue);
       }
+    } else if (event.key === SYNC_CONFIG_KEY) {
+      state.syncConfig = loadSyncConfig();
+      state.syncGeneration += 1;
+      if (state.syncConfig) {
+        state.syncStatus = state.syncPending ? "conflict" : "idle";
+        state.syncError = "";
+        updateSyncUi();
+        scheduleSync(100);
+      } else {
+        state.syncStatus = "unconfigured";
+        state.syncPending = null;
+        state.syncError = "";
+        updateSyncUi();
+      }
     }
   });
 
@@ -1786,9 +2401,13 @@ function init() {
   renderAll({ celebrate: false, animateCalendar: true });
   document.documentElement.dataset.ready = "1";
 
+  initCloudSync();
   window.setInterval(() => refreshLive({ celebrate: true }), 1000);
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) refreshLive({ celebrate: true });
+    if (!document.hidden) {
+      refreshLive({ celebrate: true });
+      if (state.syncConfig) scheduleSync(160);
+    }
   });
 }
 

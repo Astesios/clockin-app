@@ -40,6 +40,11 @@ html[data-theme="dark"] {
   --line-strong: rgba(255, 255, 255, 0.24);
   --highlight: rgba(255, 255, 255, 0.06);
   --highlight-soft: rgba(255, 255, 255, 0.05);
+  --edge-outer: rgba(244, 235, 220, 0.2);
+  --edge-inner: rgba(255, 248, 235, 0.1);
+  --edge-sheen: rgba(255, 248, 235, 0.16);
+  --edge-bottom: rgba(0, 0, 0, 0.42);
+  --edge-soft-shadow: 0 10px 22px -20px rgba(0, 0, 0, 0.8);
   --card: #181c23;
   --card-2: #1a1d24;
   --plate: #161a21;
@@ -110,6 +115,11 @@ html[data-theme="light"] {
   --line-strong: rgba(45, 48, 54, 0.3);
   --highlight: rgba(255, 255, 255, 0.85);
   --highlight-soft: rgba(255, 255, 255, 0.8);
+  --edge-outer: rgba(76, 68, 55, 0.25);
+  --edge-inner: rgba(255, 255, 255, 0.92);
+  --edge-sheen: rgba(255, 255, 255, 0.98);
+  --edge-bottom: rgba(76, 68, 55, 0.12);
+  --edge-soft-shadow: 0 10px 22px -20px rgba(45, 48, 54, 0.3);
   --card: #faf9f5;
   --card-2: #f7f6f2;
   --plate: #f0eee6;
@@ -2058,6 +2068,157 @@ html[data-theme="light"] .theme-btn .icon-sun {
   margin-top: 14px;
 }
 
+
+/* Cloud sync --------------------------------------------------------------- */
+
+.sync-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.sync-copy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sync-icon {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  color: var(--ink-3);
+}
+
+.sync-copy > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.sync-copy strong {
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.sync-copy span {
+  overflow-wrap: anywhere;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.sync-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  box-shadow: 0 0 0 3px var(--highlight-soft);
+  transition:
+    background-color 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.sync-row[data-state="idle"] .sync-dot,
+.sync-row[data-state="offline"] .sync-dot,
+.sync-dialog-status[data-state="idle"] .sync-dot,
+.sync-dialog-status[data-state="offline"] .sync-dot {
+  background: var(--gold);
+}
+
+.sync-row[data-state="synced"] .sync-dot,
+.sync-dialog-status[data-state="synced"] .sync-dot {
+  background: var(--teal);
+  box-shadow: 0 0 0 3px var(--teal-tint);
+}
+
+.sync-row[data-state="syncing"] .sync-dot,
+.sync-dialog-status[data-state="syncing"] .sync-dot {
+  background: var(--cobalt);
+  box-shadow: 0 0 0 3px var(--cobalt-tint);
+  animation: sync-pulse 1.2s ease-in-out infinite;
+}
+
+.sync-row[data-state="error"] .sync-dot,
+.sync-row[data-state="conflict"] .sync-dot,
+.sync-dialog-status[data-state="error"] .sync-dot,
+.sync-dialog-status[data-state="conflict"] .sync-dot {
+  background: var(--ember);
+  box-shadow: 0 0 0 3px var(--ember-tint);
+}
+
+.sync-row[data-state="error"] .sync-copy span,
+.sync-row[data-state="conflict"] .sync-copy span {
+  color: var(--ember);
+}
+
+@keyframes sync-pulse {
+  50% {
+    opacity: 0.45;
+    transform: scale(0.83);
+  }
+}
+
+.sync-lede {
+  margin: 0 0 14px;
+  color: var(--ink-2);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.sync-dialog-status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--well);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  line-height: 1.4;
+}
+
+.sync-dialog-status .link-btn {
+  margin-left: auto;
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 9px;
+}
+
+.sync-fields {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.sync-passphrase-fields {
+  display: grid;
+  gap: 12px;
+}
+
+.sync-fields .field input {
+  padding: 12px 13px;
+  font-family: var(--font-mono);
+  font-size: 16px;
+  letter-spacing: 0;
+  font-variant-numeric: normal;
+}
+
+.sync-fields .field input[type="url"] {
+  font-family: var(--font-sans);
+}
+
 .footer {
   display: grid;
   gap: 4px;
@@ -2690,4 +2851,149 @@ body:has(dialog[open]) {
   .cursor-glow {
     display: none;
   }
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-row[data-state="syncing"] .sync-dot,
+  .sync-dialog-status[data-state="syncing"] .sync-dot {
+    animation: none;
+  }
+}
+
+
+/* Layered edges ------------------------------------------------------------ */
+
+/*
+ * The app's surfaces are tactile plates: a warm graphite outer line, an ivory
+ * inner highlight, a bottom press line and a soft drop shadow. The layers are
+ * deliberately subtle in dark mode and a little more pronounced on paper.
+ */
+
+.topbar {
+  border-color: var(--edge-outer);
+  box-shadow:
+    inset 0 0 0 1px var(--edge-inner),
+    inset 0 1px 0 var(--edge-sheen),
+    inset 0 -1px 0 var(--edge-bottom),
+    0 16px 36px -28px var(--shadow-color);
+}
+
+.card {
+  border-color: var(--edge-outer);
+  box-shadow:
+    inset 0 0 0 1px var(--edge-inner),
+    inset 0 1px 0 var(--edge-sheen),
+    inset 0 -1px 0 var(--edge-bottom),
+    var(--shadow);
+}
+
+.modal-card {
+  border-color: var(--edge-outer);
+  box-shadow:
+    inset 0 0 0 1px var(--edge-inner),
+    inset 0 1px 0 var(--edge-sheen),
+    inset 0 -1px 0 var(--edge-bottom),
+    0 40px 80px -34px rgba(0, 0, 0, 0.8);
+}
+
+.icon-btn {
+  border-color: var(--edge-outer);
+  box-shadow:
+    inset 0 0 0 1px var(--edge-inner),
+    inset 0 1px 0 var(--edge-sheen),
+    0 2px 0 var(--key-bottom),
+    var(--edge-soft-shadow);
+}
+
+.icon-btn:active:not(:disabled) {
+  box-shadow:
+    inset 0 0 0 1px var(--edge-inner),
+    inset 0 1px 0 var(--edge-sheen),
+    0 0 0 var(--key-bottom);
+}
+
+.btn.ghost {
+  border-color: var(--edge-outer);
+  box-shadow:
+    inset 0 0 0 1px var(--edge-inner),
+    inset 0 1px 0 var(--edge-sheen),
+    0 2px 0 var(--key-bottom),
+    var(--edge-soft-shadow);
+}
+
+.btn.ghost:active:not(:disabled) {
+  box-shadow:
+    inset 0 0 0 1px var(--edge-inner),
+    inset 0 1px 0 var(--edge-sheen),
+    0 0 0 var(--key-bottom);
+}
+
+.chip,
+.badge,
+.net-pill,
+.chip-btn,
+.stat,
+.mstat,
+.callout,
+.cal-cell,
+.record-row,
+.switch-row,
+.net-preview,
+.sync-dialog-status {
+  border-color: var(--edge-outer);
+  box-shadow:
+    inset 0 0 0 1px var(--edge-inner),
+    inset 0 1px 0 var(--edge-sheen),
+    inset 0 -1px 0 var(--edge-bottom),
+    var(--edge-soft-shadow);
+}
+
+.status-pill {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.cal-cell:hover:not(:disabled) {
+  box-shadow:
+    inset 0 0 0 1px var(--edge-inner),
+    inset 0 1px 0 var(--edge-sheen),
+    inset 0 -1px 0 var(--edge-bottom),
+    0 12px 24px -18px var(--shadow-color);
+}
+
+.field input {
+  border-color: var(--edge-outer);
+  box-shadow:
+    inset 0 0 0 1px var(--edge-inner),
+    inset 0 2px 4px rgba(0, 0, 0, 0.14),
+    0 1px 0 var(--edge-sheen);
+}
+
+.brand-logo,
+.rec-date {
+  border-color: var(--edge-outer);
+  box-shadow:
+    inset 0 0 0 1px var(--edge-inner),
+    inset 0 1px 0 var(--edge-sheen),
+    0 2px 0 var(--key-bottom),
+    var(--edge-soft-shadow);
+}
+
+.clock-plate {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.36),
+    0 18px 34px -24px rgba(0, 0, 0, 0.65);
+}
+
+.toast {
+  border-color: var(--edge-outer);
+  box-shadow:
+    inset 0 0 0 1px var(--edge-inner),
+    inset 0 1px 0 var(--edge-sheen),
+    inset 0 -1px 0 var(--edge-bottom),
+    var(--toast-shadow);
 }

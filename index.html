@@ -77,7 +77,7 @@
                 <h2 class="card-title">数据与备份</h2>
               </div>
             </header>
-            <p class="data-desc"><strong>WorkLog.csv</strong> 用于同步记录，支持导入 3 列打卡日志；JSON 用于完整备份。所有数据只保存在当前浏览器，换设备时导入恢复。</p>
+            <p class="data-desc"><strong>WorkLog.csv</strong> 支持 9 列导出、3 列打卡日志导入；JSON 为完整备份。未开启云同步时数据只保存在当前浏览器。</p>
             <div class="data-actions">
               <button type="button" class="btn ghost sm" data-action="export-csv">
                 <svg class="icon" aria-hidden="true"><use href="#i-table"></use></svg><span>导出 WorkLog.csv</span>
@@ -89,14 +89,24 @@
                 <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg><span>导入 CSV / JSON</span>
               </button>
             </div>
-            <button type="button" class="link-btn danger" data-action="reset">清空本机数据</button>
+            <div class="sync-row" id="sync-row" data-state="unconfigured">
+              <div class="sync-copy">
+                <svg class="icon sync-icon" aria-hidden="true"><use href="#i-cloud"></use></svg>
+                <div>
+                  <strong>云同步</strong>
+                  <span id="sync-status-text" aria-live="polite">未配置</span>
+                </div>
+              </div>
+              <button type="button" class="btn ghost sm" id="sync-manage" data-action="sync-settings">配置</button>
+            </div>
+            <button type="button" class="link-btn danger" id="reset-data" data-action="reset">清空本机数据</button>
           </article>
         </aside>
       </section>
 
       <footer class="footer reveal" style="--i:6">
         <p>每天 8.5 小时，稳稳达成。</p>
-        <p>本地优先 · 离线可用 · 数据只保存在本机</p>
+        <p>本地优先 · 离线可用 · 可选端到端加密云同步</p>
       </footer>
     </main>
   </div>
@@ -174,6 +184,75 @@
     </div>
   </dialog>
 
+
+  <dialog class="modal" id="sync-dialog" aria-labelledby="sync-title">
+    <form class="modal-card" id="sync-form" novalidate>
+      <header class="modal-head">
+        <div>
+          <p class="eyebrow">CLOUD SYNC</p>
+          <h2 class="modal-title" id="sync-title">云同步</h2>
+        </div>
+        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="关闭">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+
+      <p class="sync-lede">通过 Cloudflare Worker 同步到私有 GitHub 仓库。数据在本机用 AES-GCM 加密后再上传，Worker 与 GitHub 只看到密文。</p>
+      <div class="sync-dialog-status" id="sync-dialog-status" data-state="unconfigured">
+        <span class="sync-dot" aria-hidden="true"></span>
+        <span id="sync-dialog-status-text">未配置</span>
+      </div>
+
+      <div class="sync-fields">
+        <label class="field">
+          <span>Worker 地址</span>
+          <input type="url" id="sync-worker-url" placeholder="https://clockin-sync.example.workers.dev" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        </label>
+        <label class="field">
+          <span>同步访问密钥</span>
+          <input type="password" id="sync-key" placeholder="Worker 的 SYNC_KEY" autocomplete="off">
+        </label>
+        <div class="sync-passphrase-fields" id="sync-passphrase-fields">
+          <label class="field">
+            <span>加密口令</span>
+            <input type="password" id="sync-passphrase" placeholder="至少 8 位" autocomplete="new-password">
+          </label>
+          <label class="field">
+            <span>确认加密口令</span>
+            <input type="password" id="sync-passphrase-confirm" placeholder="再输入一次" autocomplete="new-password">
+          </label>
+        </div>
+      </div>
+
+      <p class="hint-line" id="sync-hint">加密口令只保存在本机，Worker 和 GitHub 看不到明文。忘记口令后云端数据无法恢复。</p>
+      <p class="form-error" id="sync-error" role="alert"></p>
+
+      <footer class="modal-actions">
+        <button type="button" class="btn ghost danger" id="sync-disconnect" hidden>断开同步</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" data-action="close-dialog">取消</button>
+        <button type="submit" class="btn primary" id="sync-save">启用云同步</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog class="modal modal-small" id="sync-conflict-dialog" aria-labelledby="sync-conflict-title">
+    <div class="modal-card">
+      <div class="confirm-icon" aria-hidden="true">
+        <svg class="icon" aria-hidden="true"><use href="#i-cloud"></use></svg>
+      </div>
+      <h2 class="modal-title" id="sync-conflict-title">同步冲突</h2>
+      <p class="confirm-message" id="sync-conflict-message"></p>
+      <p class="import-file" id="sync-conflict-detail"></p>
+      <footer class="modal-actions">
+        <button type="button" class="btn ghost" id="sync-conflict-later">稍后</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn ghost" id="sync-conflict-remote">使用云端</button>
+        <button type="button" class="btn primary" id="sync-conflict-local">使用本机</button>
+      </footer>
+    </div>
+  </dialog>
+
   <input type="file" id="import-file" accept=".csv,.json,text/csv,application/json" hidden>
   <div class="toast-stack" id="toasts" role="status" aria-live="polite"></div>
 
@@ -199,6 +278,8 @@
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 3.5c0 1-1 1.2-1 2.2M12 3.5c0 1-1 1.2-1 2.2"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .8-7.92A6 6 0 0 0 6 9.5 4.5 4.5 0 0 0 7 18Z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/></symbol>
   </svg>
 
   <script type="module" src="./src/app.js"></script>
