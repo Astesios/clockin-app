@@ -1,5 +1,6 @@
 // WorkLog.csv is the human-readable sync file; JSON stays the full backup.
-// Export and import share one schema so the same file can round-trip.
+// Export keeps the 9-column schema. Import also accepts the shortcut's
+// headerless 3-column punch log (班次, 打卡时间, 净工时).
 
 import {
   DAY_STATUS,
@@ -176,15 +177,122 @@ function truthyLeave(value) {
   );
 }
 
+function isPunchEventType(value) {
+  return value === "上班" || value === "下班";
+}
+
+function isPunchLogHeader(row) {
+  const type = normalizeHeader(row[0] ?? "");
+  const time = normalizeHeader(row[1] ?? "");
+  return (
+    (type === "班次" || type === "类型") &&
+    (time.includes("打卡时间") || time === "时间" || time === "date")
+  );
+}
+
+function parsePunchTimestamp(value) {
+  const text = String(value ?? "").trim();
+  const match = text.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!match) return null;
+  const date = match[1];
+  if (!isValidDateKey(date)) return null;
+  const hours = Number(match[2]);
+  const minutes = Number(match[3]);
+  const seconds = match[4] === undefined ? 0 : Number(match[4]);
+  if (hours > 23 || minutes > 59 || seconds > 59) return null;
+  // Parse HH:mm:ss from the shortcut log, then keep the app's minute precision
+  // so the existing WorkLog.csv export/import schema stays unchanged.
+  return { date, time: `${pad2(hours)}:${pad2(minutes)}` };
+}
+
+/**
+ * Shortcut-style punch log: no header, three columns
+ *   上班,2026-11-02 08:45:00,0
+ *   下班,2026-11-02 19:36:00,
+ * The third column is ignored on import. Same-day punches are collapsed to the
+ * earliest 上班 and the latest 下班, matching the app's one-span-per-day model.
+ */
+function parsePunchLogCsv(rows, startIndex) {
+  const byDate = new Map();
+
+  for (let rowIndex = startIndex; rowIndex < rows.length; rowIndex += 1) {
+    const row = rows[rowIndex];
+    if (!row.some((value) => String(value ?? "").trim() !== "")) continue;
+
+    const type = String(row[0] ?? "").trim();
+    if (!isPunchEventType(type)) {
+      throw new Error(
+        `WorkLog.csv 第 ${rowIndex + 1} 行的班次只能是「上班」或「下班」：${type}`,
+      );
+    }
+
+    const stamp = parsePunchTimestamp(row[1]);
+    if (!stamp) {
+      throw new Error(
+        `WorkLog.csv 第 ${rowIndex + 1} 行的时间格式无效：${row[1] ?? ""}`,
+      );
+    }
+
+    if (!byDate.has(stamp.date)) byDate.set(stamp.date, { ins: [], outs: [] });
+    const day = byDate.get(stamp.date);
+    if (type === "上班") day.ins.push(stamp.time);
+    else day.outs.push(stamp.time);
+  }
+
+  const records = {};
+  for (const [date, day] of byDate) {
+    if (!day.ins.length) {
+      if (day.outs.length) {
+        throw new Error(`WorkLog.csv 中 ${date} 有下班打卡但缺少上班打卡。`);
+      }
+      continue;
+    }
+
+    const checkIn = [...day.ins].sort((a, b) => timeToMinutes(a) - timeToMinutes(b))[0];
+    const checkOut = day.outs.length
+      ? [...day.outs].sort((a, b) => timeToMinutes(a) - timeToMinutes(b))[
+          day.outs.length - 1
+        ]
+      : null;
+    const record = normalizeRecord(date, { date, leave: false, checkIn, checkOut });
+    if (record) records[date] = record;
+  }
+
+  if (!Object.keys(records).length) {
+    throw new Error("WorkLog.csv 中没有可导入的打卡记录。");
+  }
+
+  const firstDate = Object.keys(records).sort()[0];
+  return normalizeData(
+    { version: 1, startedAt: firstDate || todayKey(), records },
+    new Date(),
+  );
+}
+
 /**
  * Read a WorkLog.csv back into the app's normalized data shape.
- * Accepts the full exported sheet or a minimal sheet with aliases such as
- * Date / Start / End / Leave, or 日期 / 上班时间 / 下班时间 / 是否请假.
+ * Accepts the 9-column export, minimal header-based sheets with aliases such as
+ * Date / Start / End / Leave, and the headerless 3-column shortcut punch log.
  */
 export function parseWorkLogCsv(text) {
   const rows = parseCsv(text);
-  if (!rows.length) throw new Error("WorkLog.csv 是空文件，没有表头。");
+  if (!rows.length) throw new Error("WorkLog.csv 是空文件，没有可识别的记录。");
 
+  const first = rows[0].map((value) => String(value ?? "").trim());
+  if (isPunchLogHeader(first)) return parsePunchLogCsv(rows, 1);
+
+  const firstHeader = normalizeHeader(first[0] ?? "");
+  if (firstHeader === "日期" || firstHeader === "date") {
+    return parseHeaderWorkLogCsv(rows);
+  }
+  if (isPunchEventType(first[0]) || parsePunchTimestamp(first[1])) {
+    return parsePunchLogCsv(rows, 0);
+  }
+
+  throw new Error("无法识别 WorkLog.csv 格式：需要旧版表头或「上班/下班」打卡事件。");
+}
+
+function parseHeaderWorkLogCsv(rows) {
   const headers = rows[0].map((header) => header.trim());
   const dateIndex = columnIndex(headers, ["日期", "date"]);
   const checkInIndex = columnIndex(headers, [

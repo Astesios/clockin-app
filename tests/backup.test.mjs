@@ -85,7 +85,7 @@ test("CSV parser handles quotes, commas and embedded newlines", () => {
 
 test("CSV importer rejects bad input with a helpful message", () => {
   assert.throws(() => parseWorkLogCsv(""), /空文件/);
-  assert.throws(() => parseWorkLogCsv("foo,bar\n1,2\n"), /缺少「日期」列/);
+  assert.throws(() => parseWorkLogCsv("foo,bar\n1,2\n"), /无法识别 WorkLog\.csv 格式/);
   assert.throws(() => parseWorkLogCsv("日期\n2026-12-01\n"), /至少需要/);
   assert.throws(
     () => parseWorkLogCsv("日期,上班时间,下班时间\n2026-13-01,08:00,19:00\n"),
@@ -114,5 +114,61 @@ test("working and missing-out rows are distinguishable in CSV status output", ()
   assert.equal(
     dayStatus(data.records["2026-12-01"], "2026-12-01", { today }),
     DAY_STATUS.DONE,
+  );
+});
+
+test("imports the headerless 3-column shortcut punch log", () => {
+  const parsed = parseWorkLogCsv(`
+上班,2026-11-02 08:45:00,0
+下班,2026-11-02 19:36:00,
+上班,2026-12-18 08:57:59,0
+上班,2026-12-18 16:07:37,0
+下班,2026-12-18 18:12:30,
+上班,2026-12-21 08:57:17,0
+`);
+  assert.equal(parsed.startedAt, "2026-11-02");
+  assert.equal(Object.keys(parsed.records).length, 3);
+  assert.deepEqual(parsed.records["2026-11-02"], {
+    date: "2026-11-02",
+    leave: false,
+    checkIn: "08:45",
+    checkOut: "19:36",
+  });
+  assert.deepEqual(parsed.records["2026-12-18"], {
+    date: "2026-12-18",
+    leave: false,
+    checkIn: "08:57",
+    checkOut: "18:12",
+  });
+  assert.deepEqual(parsed.records["2026-12-21"], {
+    date: "2026-12-21",
+    leave: false,
+    checkIn: "08:57",
+    checkOut: null,
+  });
+});
+
+test("accepts an optional 班次 header on the 3-column punch log", () => {
+  const parsed = parseWorkLogCsv(`班次,打卡时间,净工时（小时）
+上班,2026-11-05 08:05:11,0
+下班,2026-11-05 17:14:56,7.16
+`);
+  assert.equal(Object.keys(parsed.records).length, 1);
+  assert.equal(parsed.records["2026-11-05"].checkIn, "08:05");
+  assert.equal(parsed.records["2026-11-05"].checkOut, "17:14");
+});
+
+test("rejects unsupported event types and orphan check-outs in the punch log", () => {
+  assert.throws(
+    () => parseWorkLogCsv("下班,2026-11-02 19:36:00,\n"),
+    /有下班打卡但缺少上班打卡/,
+  );
+  assert.throws(
+    () => parseWorkLogCsv("请假,2026-11-03 00:00:00,8.5\n"),
+    /班次只能是「上班」或「下班」/,
+  );
+  assert.throws(
+    () => parseWorkLogCsv("班次,打卡时间,净工时（小时）\n"),
+    /没有可导入的打卡记录/,
   );
 });
