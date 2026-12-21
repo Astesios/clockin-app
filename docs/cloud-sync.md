@@ -48,6 +48,20 @@ Worker 需要一个能读写数据仓库的 GitHub Token。不要把这个 Token
 
 4. 部署完成后记下 Worker 地址，形如 `https://clockin-sync.<your-subdomain>.workers.dev`。应用会自动在末尾请求 `/sync`，所以在应用里填 Worker 根地址即可（带 `/sync` 也会自动规范化）。
 
+### 命令行部署（可选）
+
+仓库已经带有 [`workers/wrangler.toml`](../workers/wrangler.toml)。也可以在 `workers/` 目录用 Wrangler 部署：
+
+```sh
+cd workers
+npx wrangler login
+npx wrangler secret put SYNC_KEY
+npx wrangler secret put GITHUB_TOKEN
+npx wrangler deploy
+```
+
+`wrangler.toml` 里的 `GITHUB_REPO`、`GITHUB_PATH`、`GITHUB_BRANCH`、`ALLOWED_ORIGIN` 已是本项目的默认值。若使用 Cloudflare API Token 而不是登录会话，请复制 [`workers/.deploy.env.example`](../workers/.deploy.env.example) 为 `.deploy.env` 并填写，再运行部署命令。`.dev.vars` 和 `.deploy.env` 都已加入 `.gitignore`，不要提交到仓库。
+
 Worker 只接受带 `Authorization: Bearer <SYNC_KEY>` 的请求，并只允许 `ALLOWED_ORIGIN` 中的网页来源。数据文件体积上限约 512 KiB，正常多年考勤记录足够。
 
 ## 3. 在应用里启用

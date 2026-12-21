@@ -1,0 +1,12 @@
+# Cloudflare Worker deployment config.
+# Secrets (SYNC_KEY, GITHUB_TOKEN) are set with `wrangler secret put`, not here.
+name = "clockin-sync"
+main = "sync-proxy.js"
+compatibility_date = "2026-12-21"
+workers_dev = true
+
+[vars]
+GITHUB_REPO = "Astesios/clockin-data"
+GITHUB_PATH = "clockin.enc.json"
+GITHUB_BRANCH = "main"
+ALLOWED_ORIGIN = "https://astesios.github.io"

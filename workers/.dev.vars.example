@@ -1,0 +1,4 @@
+# Copy to .dev.vars and fill in. Never commit .dev.vars.
+# Used for local Worker runs and as a local secret staging file.
+GITHUB_TOKEN=github_pat_replace_me
+SYNC_KEY=replace_with_openssl_rand_hex_32

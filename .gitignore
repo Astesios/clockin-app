@@ -3,3 +3,6 @@ node_modules/
 dist/
 __pycache__/
 site/
+.wrangler/
+workers/.dev.vars
+workers/.deploy.env
