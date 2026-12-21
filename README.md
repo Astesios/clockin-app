@@ -151,7 +151,7 @@ clockin-app/
 
 ## 更新离线版本
 
-修改 `index.html` / `styles.css` / `src/*` 等应用壳文件后，请把 `sw.js` 里的 `CACHE` 版本号（当前 `clockin-v1`）递增一次，否则旧 Service Worker 可能继续返回缓存版本。
+修改 `index.html` / `styles.css` / `src/*` 等应用壳文件后，请把 `sw.js` 里的 `CACHE` 版本号（当前 `clockin-v2`）递增一次，否则旧 Service Worker 可能继续返回缓存版本。
 
 ## 已知边界
 
