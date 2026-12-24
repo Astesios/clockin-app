@@ -41,7 +41,7 @@ test("CSV export includes a BOM, mixed record kinds and computed net hours", () 
   assert.ok(csv.startsWith("\uFEFF日期,星期,类型,上班时间,下班时间"));
   assert.match(csv, /2026-12-01,周二,上班,08:00,19:30,11\.50,2\.00,9\.50,完成/);
   assert.match(csv, /2026-12-02,周三,请假,,,,0\.00,8\.50,请假/);
-  assert.match(csv, /2026-12-18,周五,上班,08:30,,8\.50,2\.00,6\.50,进行中/);
+  assert.match(csv, /2026-12-18,周五,上班,08:30,,8\.50,1\.50,7\.00,进行中/);
 });
 
 test("the exported CSV round-trips through the CSV importer", () => {

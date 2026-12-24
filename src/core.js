@@ -130,9 +130,38 @@ export function spanHours(checkIn, checkOut) {
   return diff > 0 ? diff : 0;
 }
 
+function overlapMinutes(start, end, windowStart, windowEnd) {
+  return Math.max(0, Math.min(end, windowEnd) - Math.max(start, windowStart));
+}
+
+function breakMinutesBetween(start, end) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 0;
+  let total = 0;
+  for (const breakWindow of FIXED_BREAKS) {
+    const breakStart = timeToMinutes(breakWindow.start);
+    const breakEnd = timeToMinutes(breakWindow.end);
+    if (breakStart === null || breakEnd === null) continue;
+    total += overlapMinutes(start, end, breakStart, breakEnd);
+  }
+  return total;
+}
+
+export function breakHoursBetween(start, end) {
+  return breakMinutesBetween(start, end) / 60;
+}
+
+export function breakHoursForTimes(checkIn, checkOut) {
+  const start = timeToMinutes(checkIn);
+  const end = timeToMinutes(checkOut);
+  if (start === null || end === null || end <= start) return 0;
+  return breakHoursBetween(start, end);
+}
+
 export function netHoursFromTimes(checkIn, checkOut) {
-  const span = spanHours(checkIn, checkOut);
-  return Math.max(0, span - BREAK_HOURS);
+  const start = timeToMinutes(checkIn);
+  const end = timeToMinutes(checkOut);
+  if (start === null || end === null || end <= start) return 0;
+  return Math.max(0, (end - start) / 60 - breakHoursBetween(start, end));
 }
 
 export function createData(now = new Date()) {
@@ -146,7 +175,9 @@ export function recordCredit(record, { now = new Date(), today = todayKey(now) }
   if (record.checkIn && !record.checkOut && record.date === today) {
     const start = timeToMinutes(record.checkIn);
     if (start === null) return 0;
-    return Math.max(0, (minutesOfDay(now) - start) / 60 - BREAK_HOURS);
+    const end = minutesOfDay(now);
+    if (end <= start) return 0;
+    return Math.max(0, (end - start) / 60 - breakHoursBetween(start, end));
   }
   return 0;
 }
@@ -299,7 +330,14 @@ function expectedCheckoutMinutes(record) {
   if (!record?.checkIn) return null;
   const start = timeToMinutes(record.checkIn);
   if (start === null) return null;
-  return start + (DAILY_TARGET_HOURS + BREAK_HOURS) * 60;
+  const targetMinutes = DAILY_TARGET_HOURS * 60;
+  let end = start + targetMinutes;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const next = start + targetMinutes + breakMinutesBetween(start, end);
+    if (next === end) return end;
+    end = next;
+  }
+  return end;
 }
 
 export function getTodayInfo(data, now = new Date()) {

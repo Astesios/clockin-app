@@ -1,10 +1,10 @@
 import {
-  BREAK_HOURS,
   CLOCK_IN_END,
   CLOCK_IN_START,
   DAILY_TARGET_HOURS,
   DAY_STATUS,
   WEEKDAY_NAMES_MONDAY_FIRST,
+  breakHoursForTimes,
   buildCalendar,
   dateKeyFromDate,
   dayStatus,
@@ -323,7 +323,7 @@ function renderToday() {
     </div>
 
     <div class="today-foot">
-      <p class="rule-note"><span class="rule-dot" aria-hidden="true"></span>固定休息 <strong>−${BREAK_HOURS}h</strong><span>12:00–13:30 · 17:30–18:00</span></p>
+      <p class="rule-note"><span class="rule-dot" aria-hidden="true"></span>休息时段 <strong>不计入</strong><span>12:00–13:30 · 17:30–18:00</span></p>
       <button type="button" class="btn ghost leave-btn" id="leave-toggle" data-action="toggle-leave" aria-pressed="${info.status === DAY_STATUS.LEAVE}">${icon("umbrella")}<span>今日请假</span></button>
     </div>
   `;
@@ -1617,12 +1617,12 @@ function updateDayPreview() {
     const end = timeToMinutes(outValue);
     if (start !== null && end !== null && end > start) {
       value = formatHours(netHoursFromTimes(inValue, outValue));
-      formula = `时间跨度 ${formatHours(spanHours(inValue, outValue))} − 固定休息 ${formatHours(BREAK_HOURS)}`;
+      formula = `时间跨度 ${formatHours(spanHours(inValue, outValue))} − 休息重叠 ${formatHours(breakHoursForTimes(inValue, outValue))}`;
     } else if (start !== null && end === null && isToday) {
       value = formatHours(
-        Math.max(0, (minutesOfDay(new Date()) - start) / 60 - BREAK_HOURS),
+        recordCredit({ date, leave: false, checkIn: inValue, checkOut: null }),
       );
-      formula = "进行中 · 下班后自动结算";
+      formula = "进行中 · 休息时段不计入";
     }
   }
 

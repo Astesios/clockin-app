@@ -4,6 +4,8 @@
 
 import {
   DAY_STATUS,
+  breakHoursBetween,
+  breakHoursForTimes,
   dateKeyFromDate,
   dayStatus,
   isValidDateKey,
@@ -64,15 +66,18 @@ export function recordsToCsv(data, now = new Date()) {
       const end = timeToMinutes(record.checkOut);
       let span = "";
       let net = "";
+      let breakHours = "0.00";
 
       if (leave) {
         net = fixed(recordCredit(record, { now, today }));
       } else if (start !== null && end !== null) {
         span = fixed(spanHours(record.checkIn, record.checkOut));
         net = fixed(recordCredit(record, { now, today }));
+        breakHours = fixed(breakHoursForTimes(record.checkIn, record.checkOut));
       } else if (record.date === today && start !== null && record.checkIn && !record.checkOut) {
         span = fixed(Math.max(0, (minutesOfDay(now) - start) / 60));
         net = fixed(recordCredit(record, { now, today }));
+        breakHours = fixed(breakHoursBetween(start, minutesOfDay(now)));
       }
 
       return [
@@ -82,7 +87,7 @@ export function recordsToCsv(data, now = new Date()) {
         record.checkIn ?? "",
         record.checkOut ?? "",
         span,
-        leave ? "0.00" : "2.00",
+        breakHours,
         net,
         STATUS_LABELS[status] ?? "",
       ].map(csvCell);

@@ -45,13 +45,16 @@ test("time helpers and clock-in window boundaries", () => {
   assert.equal(isInClockInWindow(new Date(2026, 11, 18, 9, 0, 0)), false);
 });
 
-test("net hours are span minus two fixed break hours, floored at zero", () => {
+test("net hours subtract only time overlapping the two break windows", () => {
   assert.equal(BREAK_HOURS, 2);
   assert.equal(DAILY_TARGET_HOURS, 8.5);
   assert.equal(netHoursFromTimes("08:30", "19:00"), 8.5);
   assert.equal(netHoursFromTimes("08:30", "18:00"), 7.5);
-  assert.equal(netHoursFromTimes("08:30", "12:00"), 1.5);
-  assert.equal(netHoursFromTimes("08:30", "09:00"), 0);
+  assert.equal(netHoursFromTimes("08:30", "12:00"), 3.5);
+  assert.equal(netHoursFromTimes("08:30", "09:00"), 0.5);
+  assert.equal(netHoursFromTimes("12:00", "13:30"), 0);
+  assert.equal(netHoursFromTimes("17:30", "18:00"), 0);
+  assert.equal(netHoursFromTimes("17:45", "18:15"), 0.25);
   assert.equal(netHoursFromTimes("18:00", "08:30"), 0);
   assert.equal(netHoursFromTimes(null, "18:00"), 0);
 });
@@ -64,10 +67,26 @@ test("a checked-in record accrues live net hours only on its own day", () => {
     checkOut: null,
   };
   const now = new Date(2026, 11, 18, 17, 0);
-  assert.equal(recordCredit(record, { now }), 6.5);
+  assert.equal(recordCredit(record, { now }), 7.0);
   assert.equal(recordCredit({ ...record, date: "2026-12-17" }, { now }), 0);
   assert.equal(recordCredit({ ...record, checkIn: "08:30", checkOut: "19:00" }, { now }), 8.5);
   assert.equal(recordCredit({ ...record, leave: true }, { now }), 8.5);
+});
+
+test("live net hours stay flat during both break windows", () => {
+  const record = {
+    date: "2026-12-18",
+    leave: false,
+    checkIn: "08:30",
+    checkOut: null,
+  };
+  const live = (hours, minutes) => recordCredit(record, { now: new Date(2026, 11, 18, hours, minutes) });
+  assert.equal(live(12, 45), 3.5);
+  assert.equal(live(13, 30), 3.5);
+  assert.equal(live(17, 30), 7.5);
+  assert.equal(live(17, 45), 7.5);
+  assert.equal(live(18, 0), 7.5);
+  assert.equal(live(18, 30), 8.0);
 });
 
 test("day status covers leave, working, done, missing and pre-tracking days", () => {
@@ -146,8 +165,8 @@ test("working through the day updates live monthly credit and canStopToday", () 
   const data = dataWith({ "2026-12-18": { date: "2026-12-18", leave: false, checkIn: "08:30", checkOut: null } });
   const afternoon = getTodayInfo(data, new Date(2026, 11, 18, 17, 0));
   assert.equal(afternoon.status, DAY_STATUS.WORKING);
-  assert.equal(afternoon.netToday, 6.5);
-  assert.equal(afternoon.monthStats.creditedHours, 6.5);
+  assert.equal(afternoon.netToday, 7.0);
+  assert.equal(afternoon.monthStats.creditedHours, 7.0);
   assert.equal(afternoon.canStopToday, false);
   assert.equal(afternoon.expectedOut, "19:00");
 
@@ -156,6 +175,14 @@ test("working through the day updates live monthly credit and canStopToday", () 
   assert.equal(evening.canStopToday, true);
   assert.equal(evening.monthStats.enough, true);
   assert.equal(evening.remainingToday, 0);
+});
+
+test("expected checkout accounts for break overlap on later check-ins", () => {
+  const data = dataWith({
+    "2026-12-18": { date: "2026-12-18", leave: false, checkIn: "12:15", checkOut: null },
+  });
+  const info = getTodayInfo(data, new Date(2026, 11, 18, 12, 30));
+  assert.equal(info.expectedOut, "22:30");
 });
 
 test("a past day with no checkout earns nothing, while weekend overtime does earn credit", () => {

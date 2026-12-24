@@ -1,7 +1,7 @@
 // Offline app shell for clockin-app. All paths are relative to this service
 // worker's scope so the app also works under a sub-path such as GitHub Pages.
 
-const CACHE = "clockin-v4";
+const CACHE = "clockin-v5";
 
 const ASSETS = [
   "./",
