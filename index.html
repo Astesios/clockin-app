@@ -1054,6 +1054,12 @@ body{
 @media (hover: hover) and (pointer: fine) {
   #more:hover .settings-gear { filter: drop-shadow(0 1.5px 1.5px rgba(0,0,0,.45)) drop-shadow(0 0 5px rgba(240,207,139,.34)); }
 }
+/* The final paper-feed layers deliberately made the machine relative; keep it pinned instead. */
+.machine { position: -webkit-sticky !important; position: sticky !important; }
+.rows-window { scrollbar-width: none; -ms-overflow-style: none; }
+.rows-window::-webkit-scrollbar { display: none; width: 0; height: 0; }
+html, body { overscroll-behavior-y: none; }
+
 html:has(#panel[open]) { overflow: hidden; }
 #leave[hidden] { display: none !important; }
 #today-live { margin: 0; padding: 0 10px 8px; text-align: center; font: 500 10px/1.45 ui-monospace, Menlo, monospace; letter-spacing: .06em; color: var(--dim); }
