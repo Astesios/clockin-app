@@ -1553,4 +1553,58 @@ window.v11Feed=(row,done)=>{
   syncOpenState();
 })();
 </script>
+
+<script>
+(() => {
+  const viewport = document.getElementById("rows-window");
+  if (!viewport) return;
+  let timers = [];
+  let rafId = 0;
+
+  function clearScheduled() {
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+    for (const timer of timers) clearTimeout(timer);
+    timers = [];
+  }
+
+  function centerToday() {
+    const now = new Date();
+    const pad = (value) => String(value).padStart(2, "0");
+    const key = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const row = viewport.querySelector(`[data-k="${key}"]`);
+    if (!row) return;
+    const viewportBox = viewport.getBoundingClientRect();
+    const rowBox = row.getBoundingClientRect();
+    const rowTop = rowBox.top - viewportBox.top + viewport.scrollTop;
+    const target = Math.max(0, rowTop - (viewport.clientHeight - row.offsetHeight) / 2);
+    const previous = viewport.style.scrollBehavior;
+    viewport.style.scrollBehavior = "auto";
+    viewport.scrollTop = target;
+    if (previous) viewport.style.scrollBehavior = previous;
+    else viewport.style.removeProperty("scroll-behavior");
+  }
+
+  function scheduleCenter() {
+    clearScheduled();
+    rafId = requestAnimationFrame(() => {
+      centerToday();
+      timers.push(
+        setTimeout(centerToday, 90),
+        setTimeout(centerToday, 300),
+        setTimeout(centerToday, 700),
+        setTimeout(centerToday, 1200),
+      );
+    });
+  }
+
+  for (const type of ["pointerdown", "touchstart", "wheel", "keydown"]) {
+    viewport.addEventListener(type, clearScheduled, { passive: type !== "keydown" });
+  }
+  window.addEventListener("load", scheduleCenter, { once: true });
+  window.addEventListener("pageshow", scheduleCenter);
+  if (document.fonts?.ready) document.fonts.ready.then(scheduleCenter).catch(() => {});
+  scheduleCenter();
+})();
+</script>
 </body></html>
