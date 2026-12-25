@@ -1,12 +1,14 @@
 # 打卡 · 工时簿（clockin-app）
 
-一个纯前端、离线可用、可安装到主屏幕的上班打卡 PWA：记录每天上下班时间，按 8.5h/天核算月度净工时，支持休息时段不计入工时、一键请假、月度达标提醒、日历补记、`WorkLog.csv` / JSON 导入导出，以及可选端到端加密云同步。
+一个纯前端、离线可用、可安装到主屏幕的上班打卡 PWA：以复古机械打卡机和纸带账本为主界面，记录每天上下班时间，按 8.5h/天核算月度净工时，支持休息时段不计入工时、一键请假、逐日补记、月度达标提示、`WorkLog.csv` / JSON 导入导出，以及可选端到端加密云同步。
 
-> 设计参考了 Visualize skill 的触感仪表语言：暖纸 / 石墨 / 象牙色键帽，橙色、钴蓝、青绿强调色，Studio Sans（Manrope）与 Studio Mono（IBM Plex Mono）字体（OFL 许可，许可证在 `fonts/`）。
+> 主界面采用复古机械打卡机风格：墨绿机身、黄铜表圈、模拟表盘、纸带账本与 8 套主题色；设置抽屉按「外观 / 备份 / 云同步 / 数据」分组，开合与内容动效尊重 `prefers-reduced-motion`。
 
 **线上地址**：<https://astesios.github.io/clockin-app/>（iPhone 用 Safari 打开 → 分享 → 添加到主屏幕）
 
-![深色桌面预览](shots/clockin-dark.png)
+![机械打卡机主界面](shots/clockin-mechanical.png)
+
+![设置抽屉](shots/clockin-settings.png)
 
 ## 快速开始
 
@@ -18,29 +20,29 @@ node serve.mjs
 
 打开 <http://127.0.0.1:4173/>。也可以用 `npm start`。
 
-- 安装到主屏幕：桌面 Chrome/Edge 点顶栏的安装图标；iPhone 在 Safari 中「分享 → 添加到主屏幕」。
-- 安装与离线缓存需要 HTTPS 或 `localhost`；直接双击 `index.html` 不能运行 ES 模块。
+- 安装到主屏幕：桌面 Chrome/Edge 通过浏览器菜单的「安装应用」；iPhone 在 Safari 中「分享 → 添加到主屏幕」。
+- 安装与离线缓存需要 HTTPS 或 `localhost`；建议通过本地服务器访问，以启用 PWA 和离线缓存。
 - 通过 GitHub Actions 部署到 <https://astesios.github.io/clockin-app/>；也可部署到任意静态站点（所有资源均使用相对路径）。
 
 
 ## 部署到 GitHub Pages
 
-推送到 `main` 会自动运行 `.github/workflows/deploy.yml`：先执行 `npm test`，再把运行所需的文件（`index.html`、`styles.css`、`src/`、`icons/`、`fonts/`、`manifest.webmanifest`、`sw.js`）打包到 `site/`，通过 GitHub Pages Actions 发布到 <https://astesios.github.io/clockin-app/>。
+推送到 `main` 会自动运行 `.github/workflows/deploy.yml`：先执行 `npm test`，再把新版运行时（`index.html`、`manifest.webmanifest`、`sw.js`、`icons/`）打包到 `site/`，通过 GitHub Pages Actions 发布到 <https://astesios.github.io/clockin-app/>。
 
 仓库的 **Settings → Pages → Build and deployment → Source** 需要选择 **GitHub Actions**；本仓库创建时已配置。
 
 ## 功能
 
-- **今日打卡**：页面实时显示当前时间；08:00–09:00 内显示「上班打卡」，超过窗口后只保留「手动补记」。打卡后实时计算净工时和预计下班时间。
-- **一键请假**：今日请假直接计 8.5h，无需打卡；已有打卡时会先确认，并清除当日时间。
-- **月度仪表**：环形进度 + 累计净工时 / 目标 / 日均 / 差额；每月还有「每日净工时」小柱图（虚线为 8.5h 基准）。
-- **收工提醒**：当累计净工时达到「截至今日目标」时，今日卡片和月度卡片都会出现「今天可以收工了」，在刚好达标时触发一次彩带庆祝。
-- **日历**：按周一至周五的日历展示每天状态（已完成 / 请假 / 未记录 / 缺下班 / 今天 / 休息 / 未纳入），点击任意非未来日期可补记、修改或删除。
-- **本地存储**：默认离线使用，数据保存在浏览器 `localStorage`，主题、首次记录等信息一起保留；无需账号。开启云同步后，本地变更会在去抖后自动加密同步。
-- **导入导出**：`WorkLog.csv` 固定导出为 9 列完整格式（含请假与计算结果），并可直接导入快捷指令追加的 3 列上下班打卡日志；JSON 是完整备份（含 `startedAt` 和所有记录）。
-- **可选云同步**：Cloudflare Worker 代理 + 私有 GitHub 数据仓库；客户端用 AES-GCM 加密，Worker/GitHub 只保存密文，多设备自动拉取，冲突时手动选择本机或云端。详见 [docs/cloud-sync.md](docs/cloud-sync.md)。
-- **PWA**：`manifest.webmanifest` + Service Worker 离线缓存；顶栏显示「离线可用 / 离线模式」。
-- **动效**：主题切换圆形 View Transition、卡片聚光、按钮按压缩放、环形仪表与柱图过渡、日历错峰入场、Toast、涟漪、达标彩带；均尊重 `prefers-reduced-motion`。
+- **今日机械面板**：模拟表盘、当前时间、日期和主操作键。08:00–09:00 内显示「上班打卡」；窗口外或休息日显示「手动补记」，点击直接打开当天编辑面板；有上班记录时显示「下班打卡」。
+- **今日实时净工时**：当天已有记录时，纸带顶部显示「今日净工时 x.xxh · 预计 HH:MM 下班」，月度累计也会随当前时间刷新；休息时段内停表。
+- **纸带月度账本**：已累计 / 本月目标 / 差额与逐日明细；当前日期自动居中，点击任意非未来日期可补记、修改或删除。
+- **一键请假**：今日请假直接计 8.5h，无需打卡；已有打卡时先确认并清除当日时间。
+- **设置抽屉**：外观（8 套主题）、备份、云同步、清空本机数据；移动端底部弹入，桌面端居中缩放，内容分组错峰，关闭时反向动画；均尊重 `prefers-reduced-motion`。
+- **本地存储**：数据、主题色和云同步配置保存在浏览器 `localStorage`；默认离线可用，开启云同步后本地变更会自动加密同步。
+- **导入导出**：`WorkLog.csv` 固定 9 列完整格式；支持 3 列打卡日志与 JSON 备份；导入支持「合并」与「覆盖导入」两种方式。
+- **可选云同步**：Cloudflare 同步代理 + 私有 GitHub 数据仓库；客户端 AES-GCM 端到端加密，代理与 GitHub 只保存密文；多设备自动拉取，冲突时手动确认。
+- **PWA**：`manifest.webmanifest` + Service Worker v6 离线缓存。
+- **动效**：机械表盘、纸张进出、盖章、月份切换、设置抽屉开合与主题过渡；均尊重系统减弱动效设置。
 
 ## 核算口径
 
@@ -53,7 +55,7 @@ node serve.mjs
 | 请假 | 每个请假日记 8.5h，不要求上下班打卡 |
 | 月度目标 | `8.5h × 从核算起始日到当天的周一至周五天数` |
 | 日均 | 当月累计净工时 ÷ 已计工作日数 |
-| 收工提醒 | 当月累计（含今天进行中的实时净工时）≥ 截至今日目标时提醒今天可以收工 |
+| 收工提醒 | 当月累计（含今天进行中的实时净工时）达到截至今日目标时，纸带顶部显示「本月工时目标已达成」 |
 | 加班 | 周末/非工作日的打卡记录计入月累计，但不计入目标工作日 |
 | 未来日期 | 不可打卡、不可编辑 |
 
@@ -115,15 +117,15 @@ JSON 备份格式：
 ```
 
 - 请假的记录为 `leave: true`，时间字段为 `null`。
-- 存储键：`clockin.data.v1`；主题：`clockin.theme`；云同步配置：`clockin.sync.v1`。
+- 存储键：`clockin.data.v1`；主题色：`clockin.palette.v2`；云同步配置：`clockin.sync.v1`（同步访问密钥和加密口令保存在本机）。
 
 ## 云同步
 
 云同步是可选的，未配置时应用仍然完全离线可用。
 
-- 客户端把完整打卡备份用 PBKDF2-SHA256 派生的密钥做 AES-GCM 加密，再把密文交给 Cloudflare Worker。
-- Worker 使用仅限 `Astesios/clockin-data` 的 fine-grained PAT 写入 `clockin.enc.json`；Worker 与 GitHub 看不到明文和口令。
-- 多设备使用相同的 Worker 地址、`SYNC_KEY` 和加密口令。打开应用会自动检查云端；本机与云端同时有改动时弹出冲突选择，不会静默覆盖。
+- 客户端把完整打卡备份用 PBKDF2-SHA256 派生的密钥做 AES-GCM 加密，再把密文交给 Cloudflare 同步代理（当前线上使用 Pages Function，也兼容 Worker）。
+- 代理使用仅限 `Astesios/clockin-data` 的 fine-grained PAT 写入 `clockin.enc.json`；代理与 GitHub 看不到明文和口令。
+- 多设备使用相同的同步服务地址、`SYNC_KEY` 和加密口令。打开应用会自动检查云端；本机与云端同时有改动时先在浏览器确认，不会静默覆盖。
 - 部署 Worker、创建 fine-grained PAT、填写环境变量和配置多设备的完整步骤见 [docs/cloud-sync.md](docs/cloud-sync.md)。
 
 > 当前版本不支持在界面内更换加密口令；请在首次启用前确定并妥善保存。忘记口令后云端密文无法恢复。
@@ -136,27 +138,27 @@ npm test
 
 目前 40 项单元测试，覆盖时间窗口、净工时扣除、请假、月度目标、核算起始日、周末加班、收工判断、日历状态、导入校验、CSV 导出与 CSV 解析，以及同步加解密、配置、URL 校验、请求错误映射、同步决策和 Worker 代理。
 
-开发时还用 headless Chrome 跑了端到端检查（手动补记、请假确认、取消请假、月份切换、主题切换、离线刷新、导入导出、移动端 360/390px 无横向溢出、受控时钟下 08:30 上班 / 19:00 下班、Service Worker 缓存，以及模拟 Worker 下的双设备同步、错误口令和冲突选择等）。
+开发时用 headless Chrome 验证了新版主界面与设置抽屉：受控时间下的 08:30 上班 / 09:05 手动补记 / 周末手动补记、17:30 与 17:45 今日净工时停表、手动补记与覆盖导入、设置抽屉的打开/关闭（X、完成、Esc、遮罩）、同步字段从本机配置回填、Service Worker v6 离线启动，以及 390px / 360px 手机视口无横向溢出。
 
 ## 目录
 
 ```text
 clockin-app/
 ├── .github/workflows/deploy.yml  GitHub Pages 部署
-├── index.html              页面骨架与 SVG 图标
-├── styles.css              主题变量、布局、动效
+├── index.html              新版机械打卡机主页面（单文件，内联样式/逻辑）
+├── styles.css              旧版仪表盘样式（保留，首页不再加载）
 ├── src/
-│   ├── core.js             纯函数：净工时、月度统计、日历状态、导入校验
-│   ├── store.js            localStorage 读写
+│   ├── core.js             纯函数：净工时、月度统计、日历状态
+│   ├── store.js            旧版 localStorage 读写（保留）
 │   ├── backup.js           WorkLog.csv 导出 / 两种导入解析、JSON 兼容
 │   ├── sync.js             端到端加密、云同步配置与请求、同步决策
-│   └── app.js              界面渲染、交互、云同步控制器、PWA、动效
+│   └── app.js              旧版仪表盘控制器（保留，首页不再加载）
 ├── sw.js                   Service Worker（离线缓存）
 ├── manifest.webmanifest    PWA 清单
 ├── serve.mjs               零依赖本地静态服务器
 ├── icons/                  PWA 图标（由 tools/make-icons.py 生成）
-├── fonts/                  字体与 OFL 许可证
-├── workers/sync-proxy.js   Cloudflare Worker 同步代理（GitHub Contents API）
+├── fonts/                  旧版字体（新版使用系统字体；保留）
+├── workers/sync-proxy.js   Cloudflare 同步代理（GitHub Contents API）
 ├── tests/                  node:test 单元测试
 ├── shots/                  浏览器截图
 ├── docs/                   WorkLog.csv 示例与云同步部署说明
@@ -165,7 +167,7 @@ clockin-app/
 
 ## 更新离线版本
 
-修改 `index.html` / `styles.css` / `src/*` 等应用壳文件后，请把 `sw.js` 里的 `CACHE` 版本号（当前 `clockin-v5`）递增一次，否则旧 Service Worker 可能继续返回缓存版本。
+修改 `index.html`、`manifest.webmanifest` 或 `sw.js` 后，请把 `sw.js` 里的 `CACHE` 版本号（当前 `clockin-v6`）递增一次，否则旧 Service Worker 可能继续返回缓存版本。
 
 ## 已知边界
 
@@ -173,5 +175,7 @@ clockin-app/
 - 不支持跨午夜班次。
 - 月度目标从核算起始日算起，不会把首次启用之前的日期追溯为缺勤；需要完整月度时请把历史记录补记或导入 CSV。
 - `WorkLog.csv` 是显式导出/导入；云同步使用完整 JSON 备份，不会自动写回本地 CSV。
-- 同步配置和加密口令只保存在当前浏览器；清理站点数据会清除同步配置，需要重新输入 Worker 地址、`SYNC_KEY` 和口令才能从云端恢复。
+- 同步配置和加密口令只保存在当前浏览器；清理站点数据会清除同步配置，需要重新输入同步服务地址、`SYNC_KEY` 和口令才能从云端恢复。
+- 设置抽屉里的「清空本机数据」只清理本机数据与本机同步配置，不会自动删除云端已有备份。
+- 新版首页以机械面板与纸带账本替代了旧版的日历网格、环形进度和月柱图；数据仍完整保存在本地。
 - 加密口令丢失后云端密文无法解密；请先导出 JSON 备份并妥善保存口令。

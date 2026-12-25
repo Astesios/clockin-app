@@ -1,287 +1,1549 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>打卡 · 工时簿</title>
-  <meta name="description" content="记录每天上下班打卡与月度净工时的离线 PWA。每日目标 8.5 小时，12:00–13:30 与 17:30–18:00 休息时段不计入工时，支持请假与月度达标提醒。">
-  <meta name="theme-color" content="#111317">
+  <meta name="description" content="机械打卡机风格的离线 PWA：记录每天上下班打卡与月度净工时。每日目标 8.5 小时，12:00–13:30 与 17:30–18:00 休息时段不计入工时，支持请假与月度达标提醒。">
+  <meta name="theme-color" content="#171b1a">
   <meta name="color-scheme" content="dark light">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
-  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="打卡">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <script>
     (() => {
-      let theme = null;
-      try { theme = localStorage.getItem("clockin.theme"); } catch {}
-      if (theme !== "light" && theme !== "dark") {
-        theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      try {
+        const palette = localStorage.getItem("clockin.palette.v2");
+        document.documentElement.dataset.p = /^p[0-7]$/.test(palette || "") ? palette : "p2";
+      } catch {
+        document.documentElement.dataset.p = "p2";
       }
-      document.documentElement.dataset.theme = theme;
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css">
-</head>
-<body>
-  <div class="bg" aria-hidden="true">
-    <span class="blob blob-1"></span>
-    <span class="blob blob-2"></span>
-    <span class="blob blob-3"></span>
-    <span class="bg-grid"></span>
-    <span class="bg-grain"></span>
-  </div>
-  <div class="cursor-glow" id="cursor-glow" aria-hidden="true"></div>
-  <canvas id="confetti" aria-hidden="true"></canvas>
+<style>
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+body{background:#17322f;color:#eaf3ee;font:15px/1.4 -apple-system,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums;max-width:440px;margin:auto;padding:env(safe-area-inset-top) 16px calc(40px + env(safe-area-inset-bottom))}
+button,input{font:inherit;color:inherit;border:0;background:none}
+.machine{position:sticky;top:env(safe-area-inset-top);z-index:5;background:linear-gradient(#2b514c,#1d3d39);border-radius:0 0 34px 34px;padding:18px 20px 16px;margin:0 -8px;box-shadow:0 18px 30px -12px #000a}
+#clock{font:600 62px/1 ui-monospace,Menlo,monospace;text-align:center;letter-spacing:-.04em;text-shadow:0 0 24px #9fffd055}
+#date{text-align:center;opacity:.7;margin:4px 0 14px}
+#punch{display:block;width:100%;height:60px;border-radius:18px;background:#e2483d;color:#fff;font-size:19px;font-weight:700;letter-spacing:.2em;box-shadow:0 6px 0 #97271f;transition:translate .12s,box-shadow .12s}
+#punch:active{translate:0 5px;box-shadow:0 1px 0 #97271f}#punch:disabled{background:#4c6c67;box-shadow:0 6px 0 #2a4744}
+.slot{height:8px;border-radius:8px;background:#081514;margin:18px 6px 0;box-shadow:inset 0 2px 3px #000}
+.card{background:#e4efd9;color:#173b63;border-radius:6px 6px 20px 20px;margin:0 8px;padding:18px 14px 22px;box-shadow:0 24px 40px -20px #000c;animation:feed 1s cubic-bezier(.32,.72,0,1) both}
+@keyframes feed{from{opacity:0;transform:translateY(-120px)}}
+.card.dip{animation:dip .9s cubic-bezier(.34,1.3,.64,1)}@keyframes dip{35%,55%{transform:translateY(-56px)}}
+header{display:flex;justify-content:space-between;align-items:center;border-bottom:2px solid;padding-bottom:10px}header button{width:44px;height:44px;font-size:24px}h1{font-size:20px}
+.sum{display:grid;grid-template-columns:1fr 1fr 1fr;text-align:center;padding:12px 0;border-bottom:1px solid #173b6355}.sum b{display:block;font:700 21px ui-monospace,Menlo,monospace}
+.r{display:grid;grid-template-columns:56px 1fr 1fr 52px;width:100%;min-height:44px;align-items:center;text-align:center;border-bottom:1px dashed #173b6340}
+.r span:first-child{text-align:left}.r.off{opacity:.4}.r.today{background:#fff8;border-radius:8px}.r em{font:700 15px ui-monospace,Menlo,monospace;font-style:normal;color:#c5352b}
+.r em.blue{color:#2450b5}
+.stamp{animation:stamp .5s cubic-bezier(.2,1.6,.4,1) .55s both}@keyframes stamp{from{opacity:0;transform:scale(3.2) rotate(-14deg)}}
+dialog{border:0;margin:auto auto 0;width:100%;max-width:440px;border-radius:28px 28px 0 0;background:#e4efd9;color:#173b63;padding:22px 22px calc(22px + env(safe-area-inset-bottom))}
+dialog[open]{animation:up .5s cubic-bezier(.32,.72,0,1)}@keyframes up{from{transform:translateY(100%)}}dialog::backdrop{background:#0009}
+label{display:flex;justify-content:space-between;padding:14px 0;border-bottom:1px dashed}
+.w{width:100%;height:50px;border-radius:14px;margin-top:10px;background:#173b6318;font-weight:700}.w.main{background:#173b63;color:#fff}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
 
-  <div class="app" id="app">
-    <header class="topbar reveal" style="--i:0">
-      <a class="brand" href="./" aria-label="打卡 · 工时簿">
-        <img class="brand-logo" src="./icons/icon-192.png" width="38" height="38" alt="">
-        <span class="brand-text">
-          <strong>打卡</strong>
-          <span>工时簿</span>
-        </span>
-      </a>
-      <div class="topbar-actions">
-        <span class="net-pill" id="net-pill" hidden>
-          <span class="net-dot"></span>
-          <span id="net-text">离线可用</span>
-        </span>
-        <button class="icon-btn" id="install-btn" data-action="install" aria-label="安装应用" title="安装到主屏幕" hidden>
-          <svg class="icon" aria-hidden="true"><use href="#i-install"></use></svg>
-        </button>
-        <button class="icon-btn theme-btn" id="theme-toggle" data-action="theme" aria-label="切换浅色或深色主题" title="切换主题">
-          <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
-          <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
-        </button>
+body{background:radial-gradient(120% 70% at 50% 0,#2a4a45,#0d1c1b 75%) fixed}
+.machine{display:grid;grid-template-columns:132px 1fr;column-gap:16px;align-items:center;border-radius:0 0 30px 30px;background:linear-gradient(160deg,#37605a,#1b3834 55%,#142c29);box-shadow:inset 0 -1px 0 #ffffff30,inset 0 0 0 1px #ffffff14,0 24px 40px -18px #000d}
+#dial{grid-row:span 2;width:132px;filter:drop-shadow(0 8px 10px #0008)}
+#clock{font:500 40px/1 "Didot","Bodoni 72",Georgia,serif;text-align:left;text-shadow:none;color:#f3ead2}
+#date{text-align:left;margin:6px 0 0;font-size:13px;color:#b9cdc5;opacity:1}
+#punch,.slot{grid-column:1/-1}
+#punch{margin-top:16px;height:56px;border-radius:28px;background:linear-gradient(#ea5a4c,#c2352c);box-shadow:inset 0 1px 0 #ffffff66,0 0 0 4px #c9a96455,0 0 0 5px #00000060,0 10px 18px -6px #000a;letter-spacing:.35em;text-indent:.35em}
+#punch:active{translate:0 2px;box-shadow:inset 0 3px 8px #0007,0 0 0 4px #c9a96455}
+#punch:disabled{background:#3b5a55;color:#9db4ad}
+.slot{height:10px;margin-top:20px;background:#06100f;box-shadow:inset 0 3px 4px #000,0 1px 0 #ffffff26}
+.card{position:relative;margin:0 6px;color:#1d3a52;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .25 0 0 0 0 .1 0 0 0 .13 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),linear-gradient(#f4f0df,#e9e5d0);border-radius:4px 4px 16px 16px;padding:26px 18px 24px}
+.card::before{content:"";position:absolute;top:8px;left:50%;width:54px;height:10px;margin-left:-27px;border-radius:9px;background:#142c29;box-shadow:inset 0 2px 3px #0009}
+h1{font:600 19px "Songti SC",Georgia,serif;letter-spacing:.12em}
+header{border-bottom:3px double #1d3a5299}
+.sum div{font-size:12px;letter-spacing:.2em}.sum div+div{border-left:1px solid #1d3a5226}.sum b{font:600 25px "Didot",Georgia,serif;letter-spacing:0;margin-top:2px}
+.r{border-bottom:1px solid #2f7a6b30}.r em{font-family:"American Typewriter",ui-monospace,monospace;mix-blend-mode:multiply;rotate:-1.2deg;color:#b8332a}.r em.blue{color:#23479a;rotate:.8deg}
+.r.off{background:#2f7a6b0c}.r.today{background:#c9a96438;box-shadow:inset 3px 0 #b8332a}
+
+:root{--bg:#0e0f12;--s:#191b20;--s2:#23262d;--ink:#f2efe9;--dim:#918f8a;--line:#ffffff12;--a:#d9b877;--on:#1a1508;--dial:#15171b;color-scheme:dark}
+:root[data-p=silver]{--bg:#ececee;--s:#fff;--s2:#f3f3f5;--ink:#1c1c1e;--dim:#85858b;--line:#0000000f;--a:#1c1c1e;--on:#fff;--dial:#fff;color-scheme:light}
+:root[data-p=navy]{--bg:#0b1220;--s:#131d30;--s2:#1c2940;--ink:#eef3fb;--dim:#8494ae;--line:#ffffff12;--a:#8fb8ff;--on:#08142a;--dial:#101a2c}
+body{background:var(--bg);color:var(--ink)}
+.machine{background:var(--s);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line),0 24px 40px -24px #0009}
+#clock{color:var(--ink)}#date,.sum div{color:var(--dim)}.sum b{color:var(--ink)}
+#punch{background:var(--a);color:var(--on);box-shadow:inset 0 1px 0 #ffffff55,0 12px 24px -14px var(--a)}#punch:active{box-shadow:inset 0 3px 8px #0005}#punch:disabled{background:var(--s2);color:var(--dim)}
+.slot{background:var(--bg);box-shadow:inset 0 2px 4px #0007}
+.card{background:var(--s);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}.card::before{background:var(--bg);box-shadow:none}
+header,.r,.sum,.sum div+div{border-color:var(--line)}header{border-bottom:1px solid var(--line)}
+.r em{color:var(--ink)}.r em.blue{color:var(--a)}.r.off{background:none;opacity:.35}.r.today{background:var(--s2);box-shadow:inset 3px 0 var(--a)}#note{color:var(--a);text-align:center;padding:10px;font-weight:600}.r em{mix-blend-mode:normal}
+.tools{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 6px}
+.tools button{display:flex;align-items:center;gap:12px;height:68px;padding:0 16px;border-radius:22px;background:var(--s);box-shadow:inset 0 0 0 1px var(--line);text-align:left;font-weight:600}
+.tools i,.li i{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:11px;background:var(--s2);color:var(--a);font-style:normal}
+dialog{background:var(--bg);color:var(--ink);padding:10px 18px calc(24px + env(safe-area-inset-bottom));max-height:90dvh}
+dialog::before{content:"";display:block;width:38px;height:5px;border-radius:5px;background:var(--line);margin:0 auto 14px;filter:brightness(2)}
+dialog::backdrop{background:#0008;backdrop-filter:blur(12px)}
+dialog h2{font-size:22px;margin:0 4px}dialog p{color:var(--dim);font-size:13px;margin:2px 4px}
+dialog h3{font-size:13px;font-weight:500;color:var(--dim);margin:20px 14px 7px}
+.g{background:var(--s);border-radius:18px;overflow:hidden}.g>*+*{border-top:1px solid var(--line)}
+.li{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;padding:8px 14px;text-align:left;border-bottom:0}
+.li.go::after{content:"›";margin-left:auto;color:var(--dim);font-size:20px}
+.g input:not([type]),.g input[type=password]{display:block;width:100%;height:50px;padding:0 16px;font-size:16px;outline-color:var(--a)}
+label.li{justify-content:space-between}input[type=time]{font-size:18px}
+input[type=checkbox]{appearance:none;width:51px;height:31px;border-radius:31px;background:var(--s2);position:relative;transition:.3s}
+input[type=checkbox]::after{content:"";position:absolute;width:27px;height:27px;border-radius:50%;background:#fff;top:2px;left:2px;box-shadow:0 2px 5px #0005;transition:.35s cubic-bezier(.34,1.4,.64,1)}
+input[type=checkbox]:checked{background:var(--a)}input[type=checkbox]:checked::after{translate:20px}
+.w{background:var(--s);color:var(--ink)}.w.main{background:var(--a);color:var(--on)}.danger{color:#ff6b6b;justify-content:center;font-weight:600}
+.pal{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.pal button{height:46px;border-radius:14px;background:var(--s)}.pal [aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--a)}
+:root[data-p=p0]{--bg:#e9e9e7;--s:#fbfbfa;--s2:#f0efed;--ink:#111111;--dim:#7c7c78;--a:#ff5a1f;--on:#fff;--dial:#fbfbfa;--line:#11111114;color-scheme:light}:root[data-p=p1]{--bg:#000000;--s:#111113;--s2:#1d1d20;--ink:#f5f5f7;--dim:#86868b;--a:#0a84ff;--on:#fff;--dial:#111113;--line:#f5f5f714;color-scheme:dark}:root[data-p=p2]{--bg:#dfe5ec;--s:#f7f9fb;--s2:#eaeef3;--ink:#26323f;--dim:#758392;--a:#52708f;--on:#fff;--dial:#f7f9fb;--line:#26323f14;color-scheme:light}:root[data-p=p3]{--bg:#f6e9ea;--s:#fffafa;--s2:#f8eef0;--ink:#3b2a2f;--dim:#9b8389;--a:#d4637c;--on:#fff;--dial:#fffafa;--line:#3b2a2f14;color-scheme:light}:root[data-p=p4]{--bg:#17131f;--s:#221d2e;--s2:#2e2840;--ink:#f1edfa;--dim:#968daa;--a:#b49cff;--on:#1a1030;--dial:#221d2e;--line:#f1edfa14;color-scheme:dark}:root[data-p=p5]{--bg:#1c1512;--s:#28201b;--s2:#362b24;--ink:#f4ebe3;--dim:#a08f82;--a:#e08a4f;--on:#1f1008;--dial:#28201b;--line:#f4ebe314;color-scheme:dark}:root[data-p=p6]{--bg:#f4f4f4;--s:#ffffff;--s2:#f2f2f2;--ink:#000000;--dim:#8a8a8a;--a:#000000;--on:#fff;--dial:#ffffff;--line:#00000014;color-scheme:light}:root[data-p=p7]{--bg:#002fa7;--s:#f6f7fb;--s2:#e9ecf7;--ink:#0a1650;--dim:#6a739c;--a:#002fa7;--on:#fff;--dial:#f6f7fb;--line:#0a165014;color-scheme:light}.pal{grid-template-columns:repeat(2,1fr)}.card.feeding{z-index:6}.stamp{animation-delay:2.3s}
+
+
+/* =========================================================
+   PAPER FEED — the card stays physically engaged with the slot
+   ========================================================= */
+.machine{
+  position:relative !important;
+  z-index:4 !important;
+  isolation:isolate !important;
+  overflow:visible !important;
+}
+.slot{
+  position:relative !important;
+  z-index:5 !important;
+  margin-bottom:0 !important;
+  box-shadow:
+    inset 0 3px 5px #000,
+    inset 0 -1px 0 rgba(255,255,255,.12),
+    0 1px 0 rgba(255,255,255,.22),
+    0 4px 7px #0008 !important;
+}
+.card{
+  position:relative !important;
+  z-index:1 !important;
+  margin-top:-13px !important;
+  padding-top:31px !important;
+  border-top-left-radius:1px !important;
+  border-top-right-radius:1px !important;
+  transform:translate3d(0,0,0);
+  transform-origin:50% 0;
+  backface-visibility:hidden;
+  will-change:transform;
+}
+/* The paper's leading edge is tucked behind the lower metal lip, not floating below it. */
+.card::before{display:none !important}
+.card.feeding{
+  z-index:6 !important;
+  will-change:transform,clip-path;
+  clip-path:inset(0 -40px -60px -40px) !important;
+}
+/* Stamp lands as the selected line reaches the punch head. */
+.stamp{animation-delay:var(--stamp-delay,900ms) !important}
+@media(max-width:420px){
+  .card{margin-top:-11px !important;padding-top:29px !important}
+}
+@media(min-width:700px){
+  .card{margin-top:-15px !important;padding-top:34px !important}
+}
+@media(prefers-reduced-motion:reduce){
+  .card{will-change:auto;transform:none}
+}
+
+</style>
+<style id="v3-refinement">
+:root{--paper:#f4f0df;--paper-ink:#233b50;--machine-edge:#c8b27b;--radius:22px;scroll-behavior:smooth}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body{width:100%;max-width:none;margin:0;padding:calc(12px + env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom));min-height:100svh;background:radial-gradient(100% 44rem at 50% -10rem,color-mix(in srgb,var(--a) 13%,var(--bg)),var(--bg) 68%);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC",sans-serif}
+button{cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid color-mix(in srgb,var(--a) 75%,white);outline-offset:3px}
+.app-shell{width:min(100%,780px);margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-items:start}
+.machine{position:sticky;top:env(safe-area-inset-top);isolation:isolate;display:flex;flex-direction:column;gap:0;width:100%;margin:0;padding:22px 22px 15px;border-radius:0 0 30px 30px;background:linear-gradient(155deg,color-mix(in srgb,var(--s) 92%,white 8%),var(--s) 65%,color-mix(in srgb,var(--s) 85%,var(--a) 15%));box-shadow:inset 0 1px 0 #ffffff24,inset 0 0 0 1px var(--line),0 20px 38px -26px #000c;}
+.machine::after{content:"";position:absolute;inset:1px 1px auto;height:1px;background:linear-gradient(90deg,transparent,#ffffff55,transparent);pointer-events:none;z-index:-1}
+.machine-more{position:absolute;right:16px;top:14px;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:var(--s2);color:var(--dim);box-shadow:inset 0 0 0 1px var(--line);transition:background .22s,color .22s,transform .3s cubic-bezier(.2,.8,.2,1)}
+.machine-more svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.machine-more:active{transform:rotate(24deg) scale(.92);background:var(--a);color:var(--on)}
+.machine-top{display:grid;grid-template-columns:116px minmax(0,1fr);gap:18px;align-items:center;padding-right:42px}
+#dial{display:block;width:116px;height:116px;grid-row:auto;filter:drop-shadow(0 7px 9px #0005)}
+.clock-copy{min-width:0}
+.eyebrow{margin-bottom:8px;color:var(--dim);font-size:9px;letter-spacing:.2em;font-weight:700}
+#clock{font:500 clamp(38px,10vw,46px)/.98 "Didot","Bodoni 72",Georgia,serif;letter-spacing:-.055em;color:var(--ink);text-align:left;font-variant-numeric:tabular-nums;white-space:nowrap}
+#date{margin:8px 0 0;text-align:left;color:var(--dim);font-size:12px;letter-spacing:.04em;opacity:1}
+#punch{display:flex;align-items:center;justify-content:center;width:100%;height:58px;margin:19px 0 0;border-radius:18px;background:linear-gradient(180deg,color-mix(in srgb,var(--a) 82%,white 18%),var(--a) 72%);color:var(--on);font-size:17px;font-weight:750;letter-spacing:.26em;text-indent:.26em;box-shadow:inset 0 1px 0 #ffffff80,0 5px 0 color-mix(in srgb,var(--a) 66%,black 34%),0 12px 20px -12px var(--a);transition:transform .16s,box-shadow .16s,filter .2s}
+#punch::before{content:"";width:7px;height:7px;margin-right:12px;border-radius:50%;background:currentColor;opacity:.75;box-shadow:0 0 0 4px #ffffff24}
+#punch:active{transform:translateY(3px);box-shadow:inset 0 2px 7px #0003,0 2px 0 color-mix(in srgb,var(--a) 66%,black 34%);filter:saturate(.9)}
+#punch:disabled{background:var(--s2);color:var(--dim);box-shadow:inset 0 0 0 1px var(--line)}
+.leave-action{display:flex;align-items:center;gap:9px;min-height:42px;margin:7px 0 0;padding:0 8px;border-radius:12px;color:var(--dim);text-align:left;font-size:13px;transition:background .2s,color .2s}
+.leave-action svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.leave-action #leave-label{font-weight:650;color:var(--ink)}
+.leave-hint{margin-left:auto;font-size:10px;color:var(--dim);white-space:nowrap}
+.leave-action:active{background:var(--s2);color:var(--a)}
+.slot{position:relative;height:11px;width:calc(100% + 20px);margin:13px -10px 0;border-radius:10px;background:linear-gradient(#030606,#151b19);box-shadow:inset 0 3px 5px #000,0 1px 0 #ffffff22,0 4px 7px #0005}
+.card{position:relative;width:calc(100% - 14px);max-width:740px;margin:0 auto;padding:22px 18px 18px;border-radius:3px 3px 18px 18px;background:linear-gradient(180deg,color-mix(in srgb,var(--s) 94%,white 6%),var(--s));color:var(--ink);box-shadow:inset 0 0 0 1px var(--line),0 18px 35px -26px #000b;animation:paper-arrive .72s cubic-bezier(.2,.8,.2,1) both}
+@keyframes paper-arrive{from{opacity:0;transform:translateY(-16px)}to{opacity:1;transform:translateY(0)}}
+.card::before{top:7px;width:48px;height:7px;margin-left:-24px;background:var(--bg);box-shadow:inset 0 2px 3px #0005}
+.card header{display:grid;grid-template-columns:42px 1fr 42px;align-items:center;gap:8px;padding:0 0 12px;border-bottom:3px double color-mix(in srgb,var(--ink) 24%,transparent)}
+.card header button{width:42px;height:40px;border-radius:12px;color:var(--dim);font-size:27px;line-height:1;transition:background .2s,color .2s,transform .2s}
+.card header button:active{background:var(--s2);color:var(--a);transform:scale(.9)}
+.card h1{font-family:"Songti SC",STSong,Georgia,serif;font-size:19px;font-weight:650;letter-spacing:.1em;text-align:center;color:var(--ink)}
+.sum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:13px 0 11px;border-bottom:1px solid var(--line);text-align:center}
+.sum div{font-size:10px;letter-spacing:.12em;color:var(--dim)}
+.sum div+div{border-left:1px solid var(--line)}
+.sum b{display:block;margin-top:3px;font:600 clamp(20px,5.2vw,24px)/1.1 "Didot","Bodoni 72",Georgia,serif;letter-spacing:0;color:var(--ink)}
+#note{min-height:31px;padding:8px 2px 7px;color:var(--dim);font-size:11px;letter-spacing:.02em;text-align:center}
+.table-head,.r{display:grid;grid-template-columns:minmax(64px,.85fr) minmax(0,1fr) minmax(0,1fr) minmax(58px,.8fr);align-items:center;gap:4px;width:100%;text-align:center}
+.table-head{min-height:31px;border-bottom:1px solid var(--line);color:var(--dim);font-size:10px;letter-spacing:.1em}
+.table-head span:first-child,.r span:first-child{text-align:left;padding-left:4px}
+.rows-window{max-height:43svh;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--dim) 30%,transparent) transparent;mask-image:linear-gradient(to bottom,transparent 0,#000 9px,#000 calc(100% - 9px),transparent 100%)}
+#rows{padding:2px 0 8px}
+.r{position:relative;min-height:43px;border-bottom:1px solid var(--line);border-radius:0;color:var(--ink);font-size:12px;transition:background .22s,opacity .22s;animation:row-in .38s both;animation-delay:calc(var(--i,0)*9ms)}
+@keyframes row-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+.r:active:not(:disabled){background:color-mix(in srgb,var(--a) 10%,transparent)}
+.r.today{background:color-mix(in srgb,var(--a) 11%,transparent);box-shadow:inset 3px 0 var(--a);border-radius:7px}
+.r.off{opacity:.32}
+.r em{font:700 13px/1.1 "American Typewriter",ui-monospace,monospace;font-style:normal;color:var(--ink);white-space:nowrap}
+.r em.blue{color:var(--a)}
+.r i{display:block;min-height:1px}
+.r span:last-child{font:600 11px ui-monospace,Menlo,monospace;color:var(--dim)}
+.stamp{animation:stamp .46s cubic-bezier(.2,1.5,.4,1) .18s both}
+@keyframes stamp{from{opacity:0;transform:scale(2.3) rotate(-10deg)}to{opacity:1;transform:scale(1) rotate(0)}}
+.card.feeding{z-index:6;will-change:transform,clip-path}
+dialog{width:min(100% - 20px,520px);max-width:520px;max-height:min(88svh,860px);margin:auto;border:0;border-radius:26px;background:var(--bg);color:var(--ink);padding:14px 20px calc(22px + env(safe-area-inset-bottom));box-shadow:0 28px 80px #0006;overflow:auto}
+dialog[open]{animation:dialog-in .36s cubic-bezier(.2,.8,.2,1)}
+@keyframes dialog-in{from{opacity:0;transform:translateY(22px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+dialog::before{content:"";display:block;width:38px;height:4px;margin:0 auto 18px;border-radius:6px;background:var(--dim);opacity:.35}
+dialog::backdrop{background:#05090bcc;backdrop-filter:blur(13px);-webkit-backdrop-filter:blur(13px)}
+dialog h2{margin:0 3px;font-size:21px;letter-spacing:.02em}
+dialog h3{margin:21px 10px 8px;color:var(--dim);font-size:11px;font-weight:700;letter-spacing:.14em}
+dialog p{margin:5px 4px;color:var(--dim);font-size:12px;line-height:1.6}
+.sync-note{padding:0 6px 8px}
+.g{overflow:hidden;border-radius:16px;background:var(--s);box-shadow:inset 0 0 0 1px var(--line)}
+.g>*+*{border-top:1px solid var(--line)}
+.li{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 14px;text-align:left;color:var(--ink);font-size:13px}
+.li i{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:10px;background:var(--s2);color:var(--a);font-style:normal}
+.li.go::after{content:"›";margin-left:auto;color:var(--dim);font-size:22px}
+.g input:not([type]),.g input[type=password]{display:block;width:100%;height:49px;padding:0 15px;background:transparent;color:var(--ink);font-size:15px;outline-offset:-3px}
+label.li{justify-content:space-between}
+input[type=time]{font-size:17px;color:var(--ink)}
+input[type=checkbox]{appearance:none;width:48px;height:29px;border-radius:30px;background:var(--s2);position:relative;transition:background .25s}
+input[type=checkbox]::after{content:"";position:absolute;width:25px;height:25px;border-radius:50%;background:#fff;top:2px;left:2px;box-shadow:0 2px 5px #0004;transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+input[type=checkbox]:checked{background:var(--a)}input[type=checkbox]:checked::after{transform:translateX(19px)}
+.w{width:100%;height:48px;margin-top:10px;border-radius:14px;background:var(--s);color:var(--ink);font-weight:700}
+.w.main{background:var(--a);color:var(--on);box-shadow:0 7px 18px -12px var(--a)}
+.danger{color:#e35f5f;justify-content:center;font-weight:650}
+.pal{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pal button{display:flex;align-items:center;gap:10px;height:48px;padding:0 11px;border-radius:13px;background:var(--s);color:var(--ink);font-size:12px;text-align:left;box-shadow:inset 0 0 0 1px var(--line);transition:background .2s,box-shadow .2s,transform .2s}
+.pal button:active{transform:scale(.97)}
+.pal .swatch{display:block;width:19px;height:19px;flex:none;border-radius:50%;background:var(--swatch);box-shadow:inset 0 0 0 1px #00000018,0 1px 4px #0002}
+.pal [aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--a)}
+#err{min-height:18px;color:#e35f5f}
+@media(min-width:700px){
+ body{padding:28px 28px 40px}
+ .app-shell{width:min(100%,820px)}
+ .machine{top:22px;border-radius:26px 26px 0 0;padding:26px 32px 16px}
+ .machine-top{grid-template-columns:146px minmax(0,1fr);gap:24px;padding-right:48px}
+ #dial{width:146px;height:146px}
+ #clock{font-size:58px}
+ .eyebrow{font-size:10px}
+ #punch{height:64px;margin-top:22px;font-size:19px}
+ .leave-action{min-height:44px}
+ .card{width:calc(100% - 34px);padding:24px 28px 22px}
+ .card h1{font-size:22px}
+ .sum{padding:16px 0 14px}
+ .sum div{font-size:11px}
+ .sum b{font-size:28px}
+ .table-head,.r{grid-template-columns:100px 1fr 1fr 100px}
+ .r{min-height:49px;font-size:13px}
+ .r em{font-size:15px}
+ .rows-window{max-height:56vh}
+ dialog{border-radius:26px;padding:20px 26px 26px}
+}
+@media(max-width:360px){
+ body{padding-left:9px;padding-right:9px}
+ .machine{padding-left:16px;padding-right:16px}
+ .machine-top{grid-template-columns:98px minmax(0,1fr);gap:12px;padding-right:35px}
+ #dial{width:98px;height:98px}
+ #clock{font-size:36px}
+ .leave-hint{font-size:9px}
+ .card{width:calc(100% - 10px);padding-left:12px;padding-right:12px}
+ .table-head,.r{grid-template-columns:57px minmax(0,1fr) minmax(0,1fr) 53px;gap:2px}
+ .r{font-size:11px}
+ .r em{font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+
+/* =========================================================
+   MECHANICAL TIME RECORDER — physical-material restoration
+   ========================================================= */
+body{
+  background:
+    radial-gradient(ellipse at 50% -12%, rgba(105,128,112,.22), transparent 47%),
+    radial-gradient(ellipse at 50% 12%, #24332d 0, #111a17 55%, #0b100e 100%) fixed !important;
+}
+.machine{
+  --case-ink:#17211d;
+  --case-mid:#293630;
+  --brass:#b89b62;
+  --brass-hi:#e8d4a1;
+  position:sticky;
+  isolation:isolate;
+  overflow:visible;
+  top:env(safe-area-inset-top);
+  display:flex;
+  flex-direction:column;
+  gap:0;
+  width:100%;
+  margin:0;
+  padding:28px 22px 15px;
+  border:1px solid #947b4e;
+  border-radius:22px 22px 25px 25px;
+  color:#eee4ce;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.12), transparent 48%),
+    repeating-linear-gradient(116deg,rgba(255,255,255,.014) 0 1px,transparent 1px 4px),
+    linear-gradient(145deg,#46534b 0%,#2a3731 23%,#1d2924 56%,#101916 100%) !important;
+  box-shadow:
+    0 2px 0 #0a0e0c,
+    0 5px 0 #080d0b,
+    0 8px 0 #050908,
+    0 24px 38px -17px rgba(0,0,0,.9),
+    inset 0 1px 0 rgba(255,255,255,.48),
+    inset 0 0 0 2px rgba(212,186,128,.34),
+    inset 0 0 0 5px rgba(7,13,10,.72),
+    inset 0 18px 24px rgba(255,255,255,.035),
+    inset 0 -8px 18px rgba(0,0,0,.42) !important;
+}
+.machine::before{
+  content:"";
+  position:absolute;
+  inset:8px;
+  z-index:0;
+  border:1px solid rgba(224,203,157,.28);
+  border-radius:15px 15px 18px 18px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.13),inset 0 -2px 5px rgba(0,0,0,.24);
+  pointer-events:none;
+}
+.machine::after{
+  content:"";
+  position:absolute;
+  z-index:0;
+  left:50%;
+  top:10px;
+  width:34%;
+  height:1px;
+  transform:translateX(-50%);
+  background:linear-gradient(90deg,transparent,rgba(255,239,197,.58),transparent);
+  box-shadow:0 1px 0 rgba(0,0,0,.5);
+  pointer-events:none;
+}
+.machine > *{position:relative;z-index:1}
+.machine-rivet{
+  position:absolute !important;
+  z-index:3 !important;
+  width:8px;height:8px;
+  border-radius:50%;
+  background:radial-gradient(circle at 31% 27%,#fff4cf 0 8%,#d5bd83 18%,#806b43 54%,#211f17 78%,#090d0b 100%);
+  border:1px solid rgba(20,24,19,.9);
+  box-shadow:0 1px 1px #000, inset 0 1px 1px rgba(255,255,255,.62);
+  pointer-events:none;
+}
+.rivet-tl{top:14px;left:14px}.rivet-tr{top:14px;right:14px}
+.rivet-bl{bottom:14px;left:14px}.rivet-br{bottom:14px;right:14px}
+.machine-top{
+  display:grid;
+  grid-template-columns:116px minmax(0,1fr);
+  gap:17px;
+  align-items:center;
+  padding:7px 44px 9px 4px;
+}
+#dial{
+  display:block;
+  width:116px;height:116px;
+  grid-row:auto;
+  overflow:visible;
+  filter:drop-shadow(0 6px 4px rgba(0,0,0,.55)) drop-shadow(0 0 1px #f1dca8);
+}
+.clock-copy{
+  min-width:0;
+  padding:12px 13px 11px;
+  border:1px solid #756443;
+  border-radius:11px;
+  background:
+    linear-gradient(115deg,rgba(255,255,255,.075),transparent 30%),
+    linear-gradient(180deg,#101714 0%,#080e0c 54%,#18211c 100%);
+  box-shadow:
+    inset 0 2px 5px rgba(0,0,0,.9),
+    inset 0 0 0 2px rgba(0,0,0,.45),
+    0 1px 0 rgba(255,255,255,.22),
+    0 4px 9px rgba(0,0,0,.38);
+}
+.eyebrow{
+  margin:0 0 8px;
+  color:#b9a16d !important;
+  font:700 8px/1.2 ui-monospace,Menlo,monospace;
+  letter-spacing:.19em;
+  text-shadow:0 1px 1px #000;
+}
+#clock{
+  color:#f1dca5 !important;
+  font:500 clamp(34px,9vw,43px)/.98 "Didot","Bodoni 72",Georgia,serif;
+  letter-spacing:-.045em;
+  font-variant-numeric:tabular-nums;
+  text-align:left;
+  white-space:nowrap;
+  text-shadow:0 0 8px rgba(236,202,125,.22),0 1px 1px #000;
+}
+#date{
+  margin:7px 0 0;
+  color:#aab6a8 !important;
+  text-align:left;
+  font-size:11px;
+  letter-spacing:.045em;
+  text-shadow:0 1px 1px #000;
+}
+.machine-more{
+  top:19px;right:20px;
+  width:32px;height:32px;
+  border:1px solid #8a754a;
+  border-radius:50%;
+  color:#d8c28f;
+  background:linear-gradient(145deg,#3e4a42,#121a16);
+  box-shadow:inset 0 1px 1px rgba(255,255,255,.22),0 2px 4px #0008;
+}
+.machine-more svg{width:15px;height:15px;stroke:#d8c28f;stroke-width:1.7}
+.machine-more:active{background:linear-gradient(#111,#303c34);color:#f3d99a;transform:rotate(20deg) scale(.94)}
+#punch{
+  position:relative;
+  display:flex;align-items:center;justify-content:center;
+  width:100%;height:59px;
+  margin:18px 0 0;
+  overflow:hidden;
+  border:1px solid #78231d;
+  border-radius:14px;
+  color:#fff5e9 !important;
+  background:
+    radial-gradient(ellipse at 50% 0%,rgba(255,255,255,.45),transparent 43%),
+    linear-gradient(180deg,#f06b5a 0%,#dc4437 34%,#b72e26 100%) !important;
+  font-size:16px;font-weight:800;letter-spacing:.28em;text-indent:.28em;
+  text-shadow:0 1px 2px rgba(80,10,8,.7);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.72),
+    inset 0 -3px 5px rgba(77,10,8,.5),
+    0 0 0 3px #b49a63,
+    0 0 0 5px #18211c,
+    0 7px 0 #68201b,
+    0 10px 13px rgba(0,0,0,.55) !important;
+  transition:transform .14s,box-shadow .14s,filter .2s;
+}
+#punch::before{
+  content:"";width:6px;height:6px;flex:none;margin-right:11px;
+  border-radius:50%;background:#ffe6ce;
+  box-shadow:0 0 0 3px rgba(255,255,255,.12),0 0 7px rgba(255,221,190,.9);
+}
+#punch::after{
+  content:"";position:absolute;left:17%;right:17%;top:5px;height:1px;
+  border-radius:50%;background:rgba(255,255,255,.4);
+}
+#punch:active{
+  transform:translateY(4px);
+  filter:saturate(.9);
+  box-shadow:
+    inset 0 3px 8px rgba(65,8,6,.62),
+    0 0 0 3px #b49a63,
+    0 0 0 5px #18211c,
+    0 3px 0 #68201b,
+    0 4px 7px rgba(0,0,0,.5) !important;
+}
+#punch:disabled{
+  color:#d0d5c9 !important;
+  background:linear-gradient(#64736a,#35433b) !important;
+  border-color:#27342d;
+  box-shadow:inset 0 1px 0 #ffffff44,0 0 0 3px #89764d,0 0 0 5px #18211c,0 5px 0 #171f1a !important;
+}
+.leave-action{
+  min-height:39px;
+  margin:9px 3px 0;
+  padding:0 9px;
+  border-top:1px solid rgba(222,200,151,.18);
+  border-radius:0 0 7px 7px;
+  color:#b5b6a8 !important;
+}
+.leave-action #leave-label{color:#e7d7b1 !important;font-size:12px}
+.leave-hint{color:#8d988e !important}
+.leave-action svg{color:#d0ac70}
+.machine-engraving{
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  min-height:15px;margin:7px 0 0;
+  color:#b6a477;
+  font:600 7px/1 ui-monospace,Menlo,monospace;
+  letter-spacing:.22em;
+  text-shadow:0 1px 1px #000;
+  opacity:.85;
+}
+.machine-engraving i{display:block;width:3px;height:3px;border-radius:50%;background:#8e7749;box-shadow:0 1px 1px #000}
+.slot{
+  position:relative;
+  width:calc(100% + 28px);
+  height:13px;
+  margin:12px -14px 0;
+  border:1px solid #9b875e;
+  border-radius:4px;
+  background:linear-gradient(180deg,#030605 0%,#090e0c 34%,#1b211d 51%,#030605 100%) !important;
+  box-shadow:inset 0 3px 5px #000,0 1px 0 rgba(255,255,255,.18),0 4px 7px #0008 !important;
+}
+.slot::before{
+  content:"";position:absolute;left:7%;right:7%;top:2px;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(220,205,165,.3),transparent);
+}
+.slot::after{
+  content:"";position:absolute;left:14%;right:14%;bottom:1px;height:1px;
+  background:rgba(255,255,255,.07);
+}
+@media(min-width:700px){
+  .machine{top:22px;padding:29px 32px 17px;border-radius:24px}
+  .machine-top{grid-template-columns:146px minmax(0,1fr);gap:23px;padding:7px 50px 10px 9px}
+  #dial{width:146px;height:146px}
+  .clock-copy{padding:16px 19px 14px}
+  #clock{font-size:58px}
+  .eyebrow{font-size:9px}
+  #punch{height:65px;margin-top:20px;font-size:19px}
+  .machine-more{top:20px;right:22px;width:35px;height:35px}
+  .machine-engraving{font-size:8px;margin-top:8px}
+  .slot{height:15px;margin-top:14px}
+}
+@media(max-width:360px){
+  .machine{padding:25px 16px 13px;border-radius:18px}
+  .machine-top{grid-template-columns:98px minmax(0,1fr);gap:12px;padding:7px 37px 8px 2px}
+  #dial{width:98px;height:98px}
+  .clock-copy{padding:10px 9px}
+  #clock{font-size:34px}
+  .eyebrow{font-size:7px;letter-spacing:.13em}
+  #date{font-size:10px}
+  #punch{height:55px;font-size:14px}
+  .machine-engraving{font-size:6px;gap:6px}
+  .machine-rivet{width:6px;height:6px}
+}
+@media(prefers-reduced-motion:reduce){
+  .machine,.machine *{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important}
+}
+
+/* =========================================================
+   LAYOUT BALANCE — unify machine proportions and paper feed
+   ========================================================= */
+body{
+  max-width:none !important;
+  padding:calc(14px + env(safe-area-inset-top)) 14px calc(30px + env(safe-area-inset-bottom)) !important;
+}
+.app-shell{
+  width:min(100%, 760px) !important;
+  margin:0 auto !important;
+  gap:0 !important;
+}
+.machine{
+  position:relative !important;
+  top:auto !important;
+  z-index:2 !important;
+  align-items:stretch !important;
+  padding:23px clamp(17px,3.2vw,28px) 12px !important;
+  border-radius:21px 21px 18px 18px !important;
+}
+/* The settings control is a mounted part of the housing, not a row in the layout. */
+.machine > .machine-more{
+  position:absolute !important;
+  top:13px !important;
+  right:15px !important;
+  z-index:5 !important;
+  width:34px !important;
+  height:34px !important;
+}
+.machine-top{
+  width:100% !important;
+  max-width:570px !important;
+  margin:0 auto !important;
+  grid-template-columns:clamp(104px,17vw,138px) minmax(0,1fr) !important;
+  gap:clamp(13px,2.2vw,22px) !important;
+  align-items:center !important;
+  padding:13px 46px 0 4px !important;
+}
+#dial{
+  width:100% !important;
+  height:auto !important;
+  aspect-ratio:1 !important;
+  filter:drop-shadow(0 7px 5px #0008) drop-shadow(0 0 1px #f1dca8) !important;
+}
+.clock-copy{
+  min-width:0 !important;
+  min-height:98px !important;
+  display:flex !important;
+  flex-direction:column !important;
+  justify-content:center !important;
+  padding:12px clamp(12px,2.2vw,19px) 11px !important;
+  border-radius:12px !important;
+}
+.eyebrow{
+  margin-bottom:6px !important;
+  font-size:clamp(7px,1.1vw,9px) !important;
+  letter-spacing:.16em !important;
+}
+#clock{
+  font-size:clamp(36px,6vw,52px) !important;
+  line-height:1 !important;
+  letter-spacing:-.045em !important;
+}
+#date{
+  margin-top:7px !important;
+  font-size:11px !important;
+}
+#punch{
+  width:min(calc(100% - 16px),560px) !important;
+  height:57px !important;
+  margin:16px auto 0 !important;
+  border-radius:13px !important;
+  font-size:clamp(15px,2vw,18px) !important;
+  letter-spacing:.23em !important;
+}
+.leave-action{
+  align-self:center !important;
+  justify-content:center !important;
+  gap:8px !important;
+  width:max-content !important;
+  max-width:100% !important;
+  min-height:34px !important;
+  margin:8px auto 0 !important;
+  padding:0 13px !important;
+  border:1px solid rgba(222,200,151,.22) !important;
+  border-radius:999px !important;
+  background:rgba(0,0,0,.12) !important;
+  text-align:center !important;
+}
+.leave-action #leave-label{font-size:12px !important}
+.leave-hint{margin-left:0 !important;font-size:10px !important}
+.machine-engraving{
+  min-height:12px !important;
+  margin:10px 0 0 !important;
+  gap:7px !important;
+  font-size:7px !important;
+  letter-spacing:.18em !important;
+}
+.slot{
+  width:calc(100% + 16px) !important;
+  height:12px !important;
+  margin:10px -8px 0 !important;
+  border-radius:3px !important;
+}
+.card{
+  position:relative !important;
+  z-index:1 !important;
+  width:calc(100% - 28px) !important;
+  max-width:710px !important;
+  margin:-2px auto 0 !important;
+  padding:22px clamp(14px,2.8vw,26px) 20px !important;
+  border-radius:2px 2px 16px 16px !important;
+  background:linear-gradient(180deg,#f5f0e2 0%,#eee8d8 100%) !important;
+  color:#253746 !important;
+  box-shadow:inset 0 0 0 1px rgba(91,77,53,.12),0 18px 35px -25px #000b !important;
+}
+.card::before{
+  background:linear-gradient(180deg,#101714,#26312a) !important;
+  box-shadow:inset 0 2px 4px #0009,0 1px 0 #ffffff65 !important;
+}
+.card h1,.sum b{color:#253746 !important}
+.sum div,#note,.table-head{color:#7c817d !important}
+.table-head,.r,.sum,.sum div+div{border-color:rgba(37,55,70,.13) !important}
+.r{color:#253746 !important}
+.r.today{background:rgba(192,163,103,.18) !important;box-shadow:inset 3px 0 #a14a38 !important}
+.r em{color:#99463a !important}
+.r em.blue{color:#365d88 !important}
+@media(min-width:700px){
+  body{padding:30px 28px 44px !important}
+  .machine{padding:25px 32px 13px !important;border-radius:24px 24px 20px 20px !important}
+  .machine-top{max-width:600px;grid-template-columns:148px minmax(0,1fr) !important;gap:24px !important;padding:14px 48px 0 4px !important}
+  .clock-copy{min-height:112px !important;padding:14px 20px 13px !important}
+  #dial{width:148px !important}
+  #clock{font-size:56px !important}
+  #punch{height:62px !important;margin-top:18px !important}
+  .leave-action{min-height:36px !important}
+  .machine-engraving{margin-top:11px !important;font-size:8px !important}
+  .slot{height:14px !important;margin-top:12px !important}
+  .card{width:calc(100% - 42px) !important;padding:25px 30px 24px !important}
+}
+@media(max-width:420px){
+  body{padding-left:10px !important;padding-right:10px !important}
+  .machine{padding:20px 15px 11px !important;border-radius:18px 18px 16px 16px !important}
+  .machine-top{grid-template-columns:clamp(90px,27vw,108px) minmax(0,1fr) !important;gap:11px !important;padding:15px 38px 0 1px !important}
+  .machine > .machine-more{top:10px !important;right:12px !important;width:30px !important;height:30px !important}
+  .clock-copy{min-height:90px !important;padding:9px 10px !important}
+  .eyebrow{font-size:7px !important;letter-spacing:.12em !important}
+  #clock{font-size:clamp(32px,9vw,39px) !important}
+  #date{font-size:10px !important}
+  #punch{width:calc(100% - 8px) !important;height:54px !important;margin-top:14px !important;font-size:15px !important}
+  .leave-action{min-height:32px !important;margin-top:7px !important;padding:0 10px !important}
+  .leave-hint{font-size:9px !important}
+  .machine-engraving{margin-top:8px !important;font-size:6px !important;gap:5px !important}
+  .slot{height:10px !important;margin-top:8px !important}
+  .card{width:calc(100% - 18px) !important;margin-top:-1px !important;padding:20px 12px 18px !important}
+  .card header{padding-bottom:8px !important}
+  .sum{padding:11px 0 9px !important}
+  #note{min-height:26px !important;padding:6px 0 !important}
+}
+@media(max-width:340px){
+  .machine-top{grid-template-columns:84px minmax(0,1fr) !important;gap:9px !important;padding-right:35px !important}
+  .clock-copy{min-height:82px !important;padding:8px !important}
+  #clock{font-size:30px !important}
+  .leave-hint{display:none !important}
+  .table-head,.r{grid-template-columns:53px minmax(0,1fr) minmax(0,1fr) 49px !important;gap:2px !important}
+}
+
+/* Shared control bay: the dial and digital readout belong to one assembly. */
+.machine-top{
+  padding:11px 48px 11px 11px !important;
+  border:1px solid rgba(221,195,137,.2) !important;
+  border-radius:16px !important;
+  background:
+    linear-gradient(120deg,rgba(255,255,255,.035),transparent 48%),
+    linear-gradient(145deg,rgba(5,10,8,.3),rgba(255,255,255,.018)) !important;
+  box-shadow:
+    inset 0 2px 7px rgba(0,0,0,.28),
+    inset 0 1px 0 rgba(255,255,255,.08),
+    0 1px 0 rgba(255,255,255,.045) !important;
+}
+.machine > .machine-more{right:14px !important;top:12px !important}
+@media(min-width:700px){
+  .machine-top{padding:12px 49px 12px 12px !important}
+}
+@media(max-width:420px){
+  .machine-top{padding:9px 39px 9px 9px !important;border-radius:14px !important}
+}
+
+</style>
+
+
+<style id="paper-curl-geometry-fix">
+/* The paper is a continuous sheet: its narrow leading edge is inside the slot,
+   then it rounds outward and becomes the full attendance card below the case. */
+.machine{
+  position:relative !important;
+  z-index:8 !important;
+  isolation:isolate !important;
+  overflow:visible !important;
+  margin-bottom:0 !important;
+}
+.slot{
+  position:relative !important;
+  z-index:9 !important;
+  isolation:isolate !important;
+  overflow:visible !important;
+}
+.slot .paper-lead{
+  position:absolute;
+  z-index:1;
+  left:31%;
+  right:31%;
+  top:3px;
+  height:5px;
+  border-radius:50% 50% 2px 2px / 90% 90% 2px 2px;
+  background:linear-gradient(180deg,#b9a47a 0%,#f5ecd5 45%,#e7dcc0 100%);
+  box-shadow:0 0 0 1px rgba(9,13,10,.55),0 1px 3px rgba(0,0,0,.68),inset 0 1px 0 rgba(255,255,255,.8);
+  pointer-events:none;
+}
+.slot::before,.slot::after{z-index:2}
+.card{
+  position:relative !important;
+  z-index:1 !important;
+  width:calc(100% - 28px) !important;
+  margin:0 auto !important;
+  padding-top:22px !important;
+  overflow:visible !important;
+  transform-origin:50% 0;
+  border-radius:0 0 16px 16px !important;
+  background:linear-gradient(180deg,#f4efdf 0%,#f0eadb 48%,#eae3d2 100%) !important;
+  box-shadow:inset 0 0 0 1px rgba(91,77,53,.12),0 18px 35px -25px #000b !important;
+  will-change:transform;
+}
+.card::before{content:none !important;display:none !important}
+.card .paper-neck{
+  position:absolute;
+  z-index:0;
+  display:block;
+  pointer-events:none;
+  top:-49px;
+  left:0;
+  width:100%;
+  height:90px;
+  overflow:visible;
+  filter:drop-shadow(0 -1px 1px rgba(13,18,14,.16));
+}
+.card > header,.card > .sum,.card > #note,.card > .table-head,.card > .rows-window{
+  position:relative;
+  z-index:1;
+}
+.card.feeding{z-index:1 !important;will-change:transform}
+@media(max-width:420px){
+ .card{width:calc(100% - 18px) !important;padding-top:19px !important}
+ .card .paper-neck{top:-45px;height:84px}
+ .slot .paper-lead{left:32%;right:32%;height:4px;top:3px}
+}
+@media(min-width:700px){
+ .card{width:calc(100% - 34px) !important;padding-top:24px !important}
+ .card .paper-neck{top:-54px;height:98px}
+ .slot .paper-lead{left:34%;right:34%;height:5px}
+}
+@media(prefers-reduced-motion:reduce){
+ .card{will-change:auto !important}
+}
+</style>
+
+
+<style id="v7-stable-paper-feed">
+/* V7: the machine and attendance sheet are two fixed parts of one object.
+   Only the narrow paper bridge and slot lead move during a punch. */
+.machine{
+  position:sticky !important;
+  top:env(safe-area-inset-top) !important;
+  z-index:30 !important;
+  isolation:isolate !important;
+  overflow:visible !important;
+  margin-bottom:0 !important;
+}
+.slot{
+  position:relative !important;
+  z-index:6 !important;
+  overflow:hidden !important;
+  isolation:isolate !important;
+}
+.slot .paper-lead{
+  position:absolute !important;
+  z-index:1 !important;
+  left:32% !important;
+  right:32% !important;
+  top:2px !important;
+  height:5px !important;
+  border-radius:50% 50% 2px 2px / 90% 90% 2px 2px !important;
+  background:linear-gradient(180deg,#b49b69 0%,#f5ecd5 46%,#d9c9a6 100%) !important;
+  box-shadow:0 0 0 1px rgba(9,13,10,.55),0 1px 3px rgba(0,0,0,.68),inset 0 1px 0 rgba(255,255,255,.82) !important;
+  transform-origin:50% 50%;
+  pointer-events:none;
+}
+.card{
+  position:relative !important;
+  z-index:1 !important;
+  width:calc(100% - 28px) !important;
+  margin:0 auto !important;
+  padding-top:22px !important;
+  overflow:visible !important;
+  transform:none !important;
+  transform-origin:50% 0;
+  border-radius:0 0 16px 16px !important;
+  background:linear-gradient(180deg,#f4efdf 0%,#f0eadb 48%,#eae3d2 100%) !important;
+  box-shadow:inset 0 0 0 1px rgba(91,77,53,.12),0 18px 35px -25px #000b !important;
+  animation:none !important;
+  will-change:auto !important;
+}
+.card.feeding,.card.feeding *{transform:none !important}
+.card .paper-neck{
+  position:absolute !important;
+  z-index:0 !important;
+  display:block !important;
+  pointer-events:none !important;
+  top:-59px !important;
+  left:0 !important;
+  width:100% !important;
+  height:88px !important;
+  overflow:visible !important;
+  transform-origin:50% 0;
+  filter:drop-shadow(0 -1px 1px rgba(13,18,14,.13));
+}
+.card > header,.card > .sum,.card > #note,.card > .table-head,.card > .rows-window{position:relative !important;z-index:1 !important}
+.card .stamp{animation:v7-imprint .62s cubic-bezier(.18,.82,.28,1.15) .22s both !important}
+@keyframes v7-imprint{
+  0%{opacity:0;transform:scale(1.55) rotate(-7deg);filter:blur(1px)}
+  58%{opacity:1;transform:scale(.94) rotate(1deg);filter:blur(0)}
+  78%{transform:scale(1.035) rotate(-.3deg)}
+  100%{opacity:1;transform:scale(1) rotate(0);filter:none}
+}
+@media(max-width:420px){
+ .card{width:calc(100% - 18px) !important;padding-top:19px !important}
+ .card .paper-neck{top:-58px !important;height:84px !important}
+ .slot .paper-lead{left:33% !important;right:33% !important;height:4px !important}
+}
+@media(min-width:700px){
+ .card{width:calc(100% - 34px) !important;padding-top:24px !important}
+ .card .paper-neck{top:-62px !important;height:92px !important}
+ .slot .paper-lead{left:35% !important;right:35% !important;height:5px !important}
+}
+@media(prefers-reduced-motion:reduce){
+ .card,.card .paper-neck,.slot .paper-lead{animation:none !important;transition:none !important;transform:none !important}
+}
+</style>
+
+
+<style id="v8-continuous-paper-sheet">
+/* V8: the card stays still; its top is physically tucked behind the machine.
+   A short, full-width paper neck emerges from the slot and joins the card body. */
+.app-shell{overflow:visible !important;}
+.machine{
+  position:relative !important;
+  z-index:30 !important;
+  isolation:isolate !important;
+  overflow:visible !important;
+  margin-bottom:0 !important;
+}
+.slot{
+  position:relative !important;
+  z-index:8 !important;
+  overflow:hidden !important;
+  height:12px !important;
+  isolation:isolate !important;
+}
+.slot .paper-lead{
+  position:absolute !important;
+  z-index:1 !important;
+  left:13% !important;
+  right:13% !important;
+  top:3px !important;
+  height:5px !important;
+  border-radius:48% 48% 2px 2px / 72% 72% 0 0 !important;
+  background:linear-gradient(180deg,#cbb990 0%,#eee3c9 52%,#d7c7a5 100%) !important;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.76),0 1px 2px rgba(0,0,0,.38) !important;
+  transform-origin:50% 20% !important;
+  pointer-events:none !important;
+}
+.card{
+  position:relative !important;
+  z-index:1 !important;
+  width:calc(100% - 28px) !important;
+  max-width:710px !important;
+  margin:-44px auto 0 !important;
+  padding:74px clamp(14px,2.8vw,26px) 20px !important;
+  overflow:visible !important;
+  isolation:isolate !important;
+  background:transparent !important;
+  border-radius:0 0 17px 17px !important;
+  box-shadow:none !important;
+  transform:none !important;
+  animation:none !important;
+  will-change:auto !important;
+}
+/* Main card body begins exactly where the neck finishes, so there is no floating bridge. */
+.card::before{
+  content:"" !important;
+  display:block !important;
+  position:absolute !important;
+  z-index:0 !important;
+  top:72px !important;
+  left:0 !important;
+  right:0 !important;
+  bottom:0 !important;
+  height:auto !important;
+  width:auto !important;
+  margin:0 !important;
+  border-radius:0 0 17px 17px !important;
+  background:
+    repeating-linear-gradient(0deg,rgba(88,72,43,.012) 0 1px,transparent 1px 4px),
+    linear-gradient(180deg,#f4efdf 0%,#f1ead9 58%,#eae2d0 100%) !important;
+  box-shadow:inset 0 0 0 1px rgba(91,77,53,.12),0 18px 35px -25px #000b !important;
+  pointer-events:none !important;
+}
+.card .paper-neck{
+  position:absolute !important;
+  z-index:1 !important;
+  display:block !important;
+  top:0 !important;
+  left:0 !important;
+  width:100% !important;
+  height:72px !important;
+  overflow:visible !important;
+  filter:drop-shadow(0 2px 2px rgba(13,18,14,.11)) !important;
+  transform-origin:50% 0 !important;
+  pointer-events:none !important;
+}
+.card > header,.card > .sum,.card > #note,.card > .table-head,.card > .rows-window{
+  position:relative !important;
+  z-index:2 !important;
+}
+.card.feeding,.card.feeding *{transform:none !important}
+@media(max-width:420px){
+  .card{
+    width:calc(100% - 18px) !important;
+    margin-top:-40px !important;
+    padding-top:70px !important;
+    padding-left:12px !important;
+    padding-right:12px !important;
+  }
+  .card::before{top:68px !important}
+  .card .paper-neck{height:68px !important}
+  .slot .paper-lead{left:13% !important;right:13% !important;height:5px !important;top:3px !important}
+}
+@media(min-width:700px){
+  .card{
+    width:calc(100% - 42px) !important;
+    margin-top:-48px !important;
+    padding-top:78px !important;
+    padding-left:30px !important;
+    padding-right:30px !important;
+  }
+  .card::before{top:74px !important}
+  .card .paper-neck{height:74px !important}
+}
+@media(max-width:340px){
+  .card{margin-top:-36px !important;padding-top:64px !important}
+  .card::before{top:62px !important}
+  .card .paper-neck{height:62px !important}
+}
+@media(prefers-reduced-motion:reduce){
+  .card,.card .paper-neck,.slot .paper-lead{animation:none !important;transition:none !important;transform:none !important}
+}
+</style>
+
+
+<style id="v9-paper-feed-final">
+/* V9: a shallow, broad paper bend. The card itself remains fixed in the page. */
+.machine{position:relative!important;z-index:30!important;isolation:isolate!important;overflow:visible!important}
+.slot{position:relative!important;z-index:9!important;overflow:hidden!important;height:12px!important;isolation:isolate!important}
+.slot .paper-lead{
+  left:1%!important;right:1%!important;top:2px!important;height:6px!important;
+  border-radius:48% 48% 2px 2px / 78% 78% 0 0!important;
+  background:linear-gradient(180deg,#bba77e 0%,#f4ead1 42%,#d8c9a8 100%)!important;
+  box-shadow:inset 0 1px 0 #fff9e8,0 1px 2px #0008!important;
+  transform-origin:50% 50%!important;will-change:transform,opacity;
+}
+.card{
+  position:relative!important;z-index:1!important;
+  width:calc(100% - 28px)!important;max-width:710px!important;
+  margin:-44px auto 0!important;
+  padding:94px clamp(14px,2.8vw,26px) 20px!important;
+  overflow:visible!important;background:transparent!important;
+  border-radius:0 0 17px 17px!important;box-shadow:none!important;
+  transform:none!important;animation:none!important;will-change:auto!important;
+}
+.card::before{
+  content:""!important;display:block!important;position:absolute!important;
+  z-index:0!important;top:36px!important;left:0!important;right:0!important;bottom:0!important;
+  width:auto!important;height:auto!important;margin:0!important;
+  border-radius:0 0 17px 17px!important;
+  background:repeating-linear-gradient(0deg,rgba(88,72,43,.012) 0 1px,transparent 1px 4px),linear-gradient(180deg,#f4efdf 0%,#f1ead9 58%,#eae2d0 100%)!important;
+  box-shadow:inset 0 0 0 1px rgba(91,77,53,.12),0 18px 35px -25px #000b!important;
+  pointer-events:none!important;
+}
+.card .paper-neck{top:0!important;left:0!important;width:100%!important;height:82px!important;z-index:1!important;transform:none!important;filter:drop-shadow(0 3px 3px rgba(13,18,14,.16))!important;}
+.card>header,.card>.sum,.card>#note,.card>.table-head,.card>.rows-window{position:relative!important;z-index:2!important}
+.card.feeding,.card.feeding *{transform:none!important}
+@media(max-width:420px){
+ .card{width:calc(100% - 18px)!important;margin-top:-40px!important;padding:92px 12px 18px!important}
+ .card::before{top:36px!important}.card .paper-neck{height:82px!important}
+}
+@media(min-width:700px){
+ .card{width:calc(100% - 42px)!important;margin-top:-48px!important;padding:98px 30px 22px!important}
+ .card::before{top:36px!important}.card .paper-neck{height:82px!important}
+}
+@media(max-width:340px){.card{margin-top:-36px!important;padding-top:90px!important}.card::before{top:36px!important}.card .paper-neck{height:82px!important}}
+@media(prefers-reduced-motion:reduce){.card,.card .paper-neck,.slot .paper-lead{animation:none!important;transition:none!important;transform:none!important}}
+</style>
+
+
+<style id="settings-motion">
+html:has(#panel[open]) { overflow: hidden; }
+#leave[hidden] { display: none !important; }
+#today-live { margin: 0; padding: 0 10px 8px; text-align: center; font: 500 10px/1.45 ui-monospace, Menlo, monospace; letter-spacing: .06em; color: var(--dim); }
+#today-live:empty { display: none; }
+
+.settings-dialog {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  overflow: hidden;
+  animation: none !important;
+  --settings-ease: cubic-bezier(.22, 1, .36, 1);
+  --settings-exit: cubic-bezier(.4, 0, .2, 1);
+  --settings-in-duration: .48s;
+  --settings-out-duration: .24s;
+  --settings-danger: #e5484d;
+}
+#panel[open] { display: flex; align-items: flex-end; justify-content: center; }
+#panel::before { content: none !important; }
+#panel::backdrop { background: rgba(5, 9, 11, .56); -webkit-backdrop-filter: blur(16px) saturate(1.12); backdrop-filter: blur(16px) saturate(1.12); }
+
+.settings-sheet {
+  position: relative;
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  width: min(100%, 500px);
+  max-height: min(92vh, 920px);
+  max-height: min(92dvh, 920px);
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 32px 32px 0 0;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), 0 -28px 72px -26px rgba(0, 0, 0, .58);
+  transform-origin: 50% 100%;
+  transition: background-color .4s ease, color .4s ease, border-color .4s ease, box-shadow .4s ease;
+}
+.settings-sheet::before { content: ""; position: absolute; inset: 0 0 auto; height: 1px; background: linear-gradient(90deg, transparent, var(--a), transparent); opacity: .5; pointer-events: none; }
+.settings-grip { flex: none; display: flex; justify-content: center; padding: 10px 0 2px; }
+.settings-grip span { display: block; width: 44px; height: 4px; border-radius: 4px; background: var(--ink); opacity: .18; }
+
+.settings-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 10px 22px 14px; border-bottom: 1px solid var(--line); }
+.settings-heading { min-width: 0; }
+.settings-overline { display: flex; align-items: center; gap: 8px; margin: 0 0 5px; font: 600 9px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .18em; color: var(--dim); text-transform: uppercase; }
+.settings-overline i { display: block; width: 18px; height: 1px; background: var(--dim); opacity: .55; }
+.settings-head h2 { margin: 0; font-family: "Didot", "Bodoni 72", "Songti SC", "STSong", Georgia, serif; font-size: 32px; font-weight: 500; line-height: 1.05; letter-spacing: -.02em; color: var(--ink); }
+.settings-status { display: flex; align-items: flex-start; gap: 7px; min-height: 1.35em; margin: 8px 0 0; font-size: 11px; line-height: 1.35; color: var(--dim); }
+.settings-status::before { content: ""; flex: none; width: 6px; height: 6px; margin-top: 4px; border-radius: 50%; background: var(--dim); opacity: .55; box-shadow: 0 0 0 3px rgba(0, 0, 0, .055); }
+.settings-status[data-state="online"]::before { background: #38b27a; opacity: 1; box-shadow: 0 0 0 3px rgba(56, 178, 122, .15); }
+.settings-status[data-state="error"]::before { background: var(--settings-danger); opacity: 1; box-shadow: 0 0 0 3px rgba(229, 72, 77, .14); }
+.settings-status[data-state="busy"]::before { background: var(--a); opacity: 1; animation: settings-pulse 1.1s ease-in-out infinite; }
+.settings-close { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--s); color: var(--dim); box-shadow: inset 0 0 0 1px var(--line), 0 2px 8px -4px rgba(0, 0, 0, .18); transition: transform .2s var(--settings-ease), background-color .25s ease, color .25s ease; }
+.settings-close svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.settings-close:active { transform: scale(.92); }
+.settings-close:focus-visible, .settings-row:focus-visible, #pal button:focus-visible, .settings-primary:focus-visible, .settings-secondary:focus-visible, .settings-done:focus-visible, .danger-btn:focus-visible { outline: 2px solid var(--a); outline-offset: 2px; }
+
+.settings-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 2px 22px 16px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.settings-section { padding: 14px 0 2px; }
+.settings-section + .settings-section { margin-top: 10px; padding-top: 18px; border-top: 1px solid var(--line); }
+.settings-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 4px 9px; }
+.settings-section-head h3 { margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .02em; color: var(--ink); }
+.settings-section-head span { font: 600 9px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .16em; color: var(--dim); opacity: .8; text-transform: uppercase; }
+
+#pal { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+#pal button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; min-width: 0; height: 70px; padding: 8px 4px; border-radius: 18px; background: var(--s); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); font-size: 10.5px; line-height: 1.1; letter-spacing: .01em; transition: transform .22s var(--settings-ease), background-color .3s ease, box-shadow .3s ease, color .3s ease; }
+#pal button .swatch { display: block; width: 22px; height: 22px; border-radius: 50%; background: var(--swatch); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .26), 0 2px 4px rgba(0, 0, 0, .16); }
+#pal button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--a), 0 8px 20px -14px var(--a); }
+#pal button[aria-pressed="true"]::after { content: ""; position: absolute; top: 8px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--a); box-shadow: 0 0 0 2px var(--s); }
+#pal button:active { transform: scale(.94); }
+
+.settings-card { overflow: hidden; background: var(--s); border-radius: 18px; box-shadow: inset 0 0 0 1px var(--line); transition: background-color .35s ease, box-shadow .35s ease; }
+.settings-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 14px; background: transparent; color: var(--ink); text-align: left; transition: background-color .2s ease, transform .2s var(--settings-ease); }
+.settings-row + .settings-row { border-top: 1px solid var(--line); }
+.settings-row::after { content: "›"; margin-left: auto; font-size: 20px; line-height: 1; color: var(--dim); }
+.settings-row .row-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: var(--s2); color: var(--a); }
+.settings-row .row-icon svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.row-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.row-copy strong { font-size: 14px; font-weight: 650; letter-spacing: .005em; }
+.row-copy small { font-size: 11px; line-height: 1.35; color: var(--dim); }
+.settings-row:active { transform: scale(.985); }
+
+.sync-note { margin: 0 4px 9px; font-size: 11.5px; line-height: 1.6; color: var(--dim); }
+.sync-field { display: block; padding: 11px 14px 10px; border-bottom: 0; }
+.sync-field + .sync-field { border-top: 1px solid var(--line); }
+.sync-field > span { display: block; margin-bottom: 3px; font: 600 9px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .13em; color: var(--dim); text-transform: uppercase; }
+.sync-field input { display: block; width: 100%; height: 30px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font-size: 16px; outline: none; }
+.sync-field input::placeholder { color: var(--dim); opacity: .55; }
+.sync-field:focus-within { background: var(--s2); box-shadow: inset 3px 0 0 var(--a); }
+.sync-field:focus-within > span { color: var(--a); }
+.sync-field input:-webkit-autofill { -webkit-box-shadow: 0 0 0 1000px var(--s2) inset; -webkit-text-fill-color: var(--ink); caret-color: var(--ink); }
+
+.settings-actions { display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 10px; }
+.settings-primary, .settings-secondary, .settings-done, .danger-btn { min-height: 48px; border-radius: 16px; font-size: 14px; font-weight: 650; line-height: 1.2; transition: transform .2s var(--settings-ease), background-color .25s ease, box-shadow .25s ease, opacity .2s ease; }
+.settings-primary { background: var(--a); color: var(--on); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 10px 24px -16px var(--a); }
+.settings-secondary { background: var(--s); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.settings-primary:active, .settings-secondary:active, .settings-done:active, .danger-btn:active { transform: scale(.97); }
+.danger-card { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
+.danger-copy strong { display: block; margin-bottom: 4px; font-size: 14px; font-weight: 650; }
+.danger-copy small { display: block; font-size: 11px; line-height: 1.5; color: var(--dim); }
+.danger-btn { min-height: 42px; padding: 0 14px; background: var(--s2); color: var(--settings-danger); box-shadow: inset 0 0 0 1px rgba(229, 72, 77, .28); font-size: 13px; }
+
+.settings-foot { flex: none; padding: 12px 22px calc(14px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); box-shadow: 0 -16px 30px -26px rgba(0, 0, 0, .35); }
+.settings-done { width: 100%; min-height: 52px; border-radius: 18px; background: var(--a); color: var(--on); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28), 0 10px 24px -16px var(--a); }
+
+#more > svg { transition: transform .45s var(--settings-ease); }
+#more:active > svg { transform: rotate(45deg) scale(.94); }
+#more[aria-expanded="true"] > svg { transform: rotate(90deg); }
+
+@keyframes settings-backdrop-in { from { opacity: 0; } }
+@keyframes settings-backdrop-out { to { opacity: 0; } }
+@keyframes settings-sheet-up { from { opacity: .86; transform: translate3d(0, 100%, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes settings-sheet-down { to { opacity: 0; transform: translate3d(0, 100%, 0); } }
+@keyframes settings-sheet-pop { from { opacity: 0; transform: translate3d(0, 16px, 0) scale(.96); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
+@keyframes settings-sheet-shrink { to { opacity: 0; transform: translate3d(0, 10px, 0) scale(.97); } }
+@keyframes settings-section-in { from { opacity: 0; transform: translate3d(0, 10px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes settings-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+
+#panel[open]:not(.is-closing) .settings-sheet { animation: settings-sheet-up var(--settings-in-duration) var(--settings-ease) both; }
+#panel.is-closing .settings-sheet { animation: settings-sheet-down var(--settings-out-duration) var(--settings-exit) both; pointer-events: none; }
+#panel[open]:not(.is-closing)::backdrop { animation: settings-backdrop-in .34s ease both; }
+#panel.is-closing::backdrop { animation: settings-backdrop-out .22s ease both; }
+#panel[open]:not(.is-closing) .settings-section { animation: settings-section-in .42s var(--settings-ease) both; animation-delay: calc(80ms + var(--i, 0) * 48ms); }
+#panel.is-closing .settings-section { animation: none; }
+#panel.is-closing { pointer-events: none; }
+
+@media (hover: hover) and (pointer: fine) {
+  .settings-close:hover { background: var(--s2); color: var(--ink); }
+  .settings-row:hover { background: var(--s2); }
+  .settings-primary:hover, .settings-done:hover { filter: brightness(1.04); }
+  .settings-secondary:hover, .danger-btn:hover { background: var(--s2); }
+}
+@media (min-width: 720px) {
+  #panel[open] { align-items: center; padding: 32px; box-sizing: border-box; }
+  .settings-sheet { width: min(92vw, 500px); max-height: min(86dvh, 900px); border-bottom: 1px solid var(--line); border-radius: 32px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), 0 32px 90px -30px rgba(0, 0, 0, .62); transform-origin: 50% 50%; }
+  #panel[open]:not(.is-closing) .settings-sheet { animation-name: settings-sheet-pop; }
+  #panel.is-closing .settings-sheet { animation-name: settings-sheet-shrink; }
+  .settings-actions { grid-template-columns: 1.25fr .75fr; }
+}
+@media (max-width: 360px) {
+  .settings-head, .settings-scroll, .settings-foot { padding-left: 17px; padding-right: 17px; }
+  #pal { gap: 6px; }
+  #pal button { height: 66px; font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #panel[open] .settings-sheet, #panel.is-closing .settings-sheet, #panel[open] .settings-section, #panel::backdrop { animation: none !important; }
+  #panel[open] .settings-section { opacity: 1 !important; transform: none !important; }
+  .settings-close, .settings-row, #pal button, .settings-primary, .settings-secondary, .settings-done, .danger-btn { transition: none !important; }
+}
+</style>
+</head><body>
+<div class="app-shell">
+  <section class="machine" aria-label="复古机械打卡机">
+    <span class="machine-rivet rivet-tl" aria-hidden="true"></span>
+    <span class="machine-rivet rivet-tr" aria-hidden="true"></span>
+    <span class="machine-rivet rivet-bl" aria-hidden="true"></span>
+    <span class="machine-rivet rivet-br" aria-hidden="true"></span>
+    <button id="more" class="machine-more" type="button" aria-label="打开设置" title="设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="panel">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path d="m19.2 13.8 1.1.9-1.4 2.4-1.4-.5a7.7 7.7 0 0 1-1.5.9l-.2 1.5h-2.8l-.3-1.5a7.7 7.7 0 0 1-1.5-.9l-1.4.5-1.4-2.4 1.1-.9a7.7 7.7 0 0 1 0-1.8l-1.1-.9 1.4-2.4 1.4.5a7.7 7.7 0 0 1 1.5-.9l.3-1.5h2.8l.2 1.5a7.7 7.7 0 0 1 1.5.9l1.4-.5 1.4 2.4-1.1.9a7.7 7.7 0 0 1 0 1.8Z" transform="translate(-1.1 -1.1) scale(1.08)"/></svg>
+    </button>
+    <div class="machine-top">
+      <svg id="dial" viewBox="-60 -60 120 120" aria-hidden="true"></svg>
+      <div class="clock-copy">
+        <div class="eyebrow">ATTENDANCE · LOCAL TIME</div>
+        <div id="clock" aria-live="off"></div>
+        <p id="date"></p>
       </div>
+    </div>
+    <button id="punch" type="button"></button>
+    <button id="leave" class="leave-action" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2 4.5 17h15L12 3.2Z"/><path d="M8.2 20.2h7.6M12 8.2v4.2"/></svg>
+      <span id="leave-label">今日请假</span>
+      <span class="leave-hint">按日目标计入 8.5 小时</span>
+    </button>
+    <div class="machine-engraving" aria-hidden="true"><span>CHRONO</span><i></i><span>TIME RECORDER</span><i></i><span>NO. 08</span></div>
+    <div class="slot" aria-hidden="true"><span class="paper-lead"></span></div>
+  </section>
+  <main class="card" id="card">
+    <svg class="paper-neck" viewBox="0 0 1000 82" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="paperNeckFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#e3d8c0"/>
+          <stop offset=".38" stop-color="#eee6d3"/>
+          <stop offset="1" stop-color="#f4efdf"/>
+        </linearGradient>
+        <linearGradient id="paperNeckShade" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#9e8961" stop-opacity=".28"/>
+          <stop offset=".16" stop-color="#fff8e8" stop-opacity=".12"/>
+          <stop offset=".5" stop-color="#fffdf5" stop-opacity=".08"/>
+          <stop offset=".84" stop-color="#fff8e8" stop-opacity=".12"/>
+          <stop offset="1" stop-color="#9e8961" stop-opacity=".28"/>
+        </linearGradient>
+        <linearGradient id="paperCurlFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#fff9e9" stop-opacity=".94"/>
+          <stop offset=".42" stop-color="#e0d2b5" stop-opacity=".92"/>
+          <stop offset=".72" stop-color="#f8f1df" stop-opacity=".96"/>
+          <stop offset="1" stop-color="#cdbd9e" stop-opacity=".56"/>
+        </linearGradient>
+      </defs>
+      <!-- One continuous sheet: the narrow edge begins inside the slot and gently widens as it exits. -->
+      <path d="M 0 0 H 1000 V 72 H 0 Z" fill="url(#paperNeckFill)" stroke="#a28d65" stroke-opacity=".14" stroke-width="1.1"/>
+      <!-- The upper sheet forms a broad curved lip, with a visible paper thickness and soft underside shadow. -->
+      <path d="M 0 32 C 220 54 780 54 1000 32 L 1000 48 C 780 78 220 78 0 48 Z" fill="url(#paperCurlFill)"/>
+      <path d="M 0 31 C 220 53 780 53 1000 31" fill="none" stroke="#fff9e9" stroke-opacity=".78" stroke-width="1.8"/>
+      <path d="M 0 48 C 220 78 780 78 1000 48" fill="none" stroke="#8f7956" stroke-opacity=".32" stroke-width="1.8"/>
+      <path d="M 0 80 C 260 74 740 74 1000 80" fill="none" stroke="#8f7956" stroke-opacity=".12" stroke-width="1"/>
+    </svg>
+    <header><button id="prev" type="button" aria-label="上个月">‹</button><h1 id="month"></h1><button id="next" type="button" aria-label="下个月">›</button></header>
+    <div class="sum" id="sum"></div>
+    <p id="note" aria-live="polite"></p>
+    <p id="today-live"></p>
+    <div class="r table-head" aria-hidden="true"><span>日期</span><span>上班</span><span>下班</span><span>净工时</span></div>
+    <div class="rows-window" id="rows-window"><div id="rows"></div></div>
+  </main>
+</div>
+<dialog id="panel" class="settings-dialog" aria-labelledby="settings-title">
+  <div class="settings-sheet" role="document">
+    <div class="settings-grip" aria-hidden="true"><span></span></div>
+    <header class="settings-head">
+      <div class="settings-heading">
+        <p class="settings-overline">PREFERENCES <i></i> LOCAL</p>
+        <h2 id="settings-title">设置</h2>
+        <p id="msg" class="settings-status" aria-live="polite"></p>
+      </div>
+      <button class="settings-close" type="button" aria-label="关闭设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
     </header>
 
-    <main class="shell">
-      <section class="hero-grid">
-        <article class="card today-card reveal" id="card-today" style="--i:1"></article>
-        <article class="card month-card reveal" id="card-month" style="--i:2"></article>
+    <div class="settings-scroll">
+      <section class="settings-section" style="--i:0">
+        <div class="settings-section-head"><h3>外观</h3><span>8 THEMES</span></div>
+        <div class="pal" id="pal">
+          <button type="button" data-v="p0"><i class="swatch" style="--swatch:#ff5a1f"></i><span>信号橙</span></button>
+          <button type="button" data-v="p1"><i class="swatch" style="--swatch:#0a84ff"></i><span>纯黑蓝</span></button>
+          <button type="button" data-v="p2"><i class="swatch" style="--swatch:#7892ac"></i><span>雾霾蓝</span></button>
+          <button type="button" data-v="p3"><i class="swatch" style="--swatch:#d4637c"></i><span>樱花粉</span></button>
+          <button type="button" data-v="p4"><i class="swatch" style="--swatch:#b49cff"></i><span>暮紫</span></button>
+          <button type="button" data-v="p5"><i class="swatch" style="--swatch:#e08a4f"></i><span>焦糖棕</span></button>
+          <button type="button" data-v="p6"><i class="swatch" style="--swatch:#858585"></i><span>黑白极简</span></button>
+          <button type="button" data-v="p7"><i class="swatch" style="--swatch:#002fa7"></i><span>克莱因蓝</span></button>
+        </div>
       </section>
 
-      <section class="lower-grid">
-        <article class="card calendar-card reveal" id="card-calendar" style="--i:3"></article>
-        <aside class="side-stack">
-          <article class="card records-card reveal" id="card-records" style="--i:4"></article>
-          <article class="card data-card reveal" id="card-data" style="--i:5">
-            <header class="card-head">
-              <div>
-                <p class="eyebrow">BACKUP</p>
-                <h2 class="card-title">数据与备份</h2>
-              </div>
-            </header>
-            <p class="data-desc"><strong>WorkLog.csv</strong> 支持 9 列导出、3 列打卡日志导入；JSON 为完整备份。未开启云同步时数据只保存在当前浏览器。</p>
-            <div class="data-actions">
-              <button type="button" class="btn ghost sm" data-action="export-csv">
-                <svg class="icon" aria-hidden="true"><use href="#i-table"></use></svg><span>导出 WorkLog.csv</span>
-              </button>
-              <button type="button" class="btn ghost sm" data-action="export-json">
-                <svg class="icon" aria-hidden="true"><use href="#i-download"></use></svg><span>导出 JSON 备份</span>
-              </button>
-              <button type="button" class="btn ghost sm" data-action="import">
-                <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg><span>导入 CSV / JSON</span>
-              </button>
-            </div>
-            <div class="sync-row" id="sync-row" data-state="unconfigured">
-              <div class="sync-copy">
-                <svg class="icon sync-icon" aria-hidden="true"><use href="#i-cloud"></use></svg>
-                <div>
-                  <strong>云同步</strong>
-                  <span id="sync-status-text" aria-live="polite">未配置</span>
-                </div>
-              </div>
-              <button type="button" class="btn ghost sm" id="sync-manage" data-action="sync-settings">配置</button>
-            </div>
-            <button type="button" class="link-btn danger" id="reset-data" data-action="reset">清空本机数据</button>
-          </article>
-        </aside>
+      <section class="settings-section" style="--i:1">
+        <div class="settings-section-head"><h3>备份</h3><span>LOCAL FILES</span></div>
+        <div class="settings-card">
+          <button class="settings-row" id="csv" type="button">
+            <i class="row-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M4 10h16M4 15h16M10 5v14"/></svg></i>
+            <span class="row-copy"><strong>导出 WorkLog.csv</strong><small>逐日打卡明细，Excel 可直接打开</small></span>
+          </button>
+          <button class="settings-row" id="json" type="button">
+            <i class="row-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M9 12h4M9 16h4"/></svg></i>
+            <span class="row-copy"><strong>导出 JSON 备份</strong><small>完整数据备份，可用于恢复</small></span>
+          </button>
+          <button class="settings-row" id="imp" type="button">
+            <i class="row-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11"/><path d="m8 11 4 4 4-4"/><path d="M5 20h14"/></svg></i>
+            <span class="row-copy"><strong>导入并合并</strong><small>同日期记录被备份覆盖，其余记录保留</small></span>
+          </button>
+          <button class="settings-row" id="imp-replace" type="button">
+            <i class="row-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M7 7v13h10V7"/><path d="M9 4h6"/><path d="m9 12 6 5M15 12l-6 5"/></svg></i>
+            <span class="row-copy"><strong>覆盖导入</strong><small>用备份完整替换本机数据，请先导出备份</small></span>
+          </button>
+        </div>
+        <input type="file" id="file" accept=".csv,.json" hidden>
       </section>
 
-      <footer class="footer reveal" style="--i:6">
-        <p>每天 8.5 小时，稳稳达成。</p>
-        <p>本地优先 · 离线可用 · 可选端到端加密云同步</p>
-      </footer>
-    </main>
+      <section class="settings-section" style="--i:2">
+        <div class="settings-section-head"><h3>云同步</h3><span>ENCRYPTED</span></div>
+        <p class="sync-note">访问密钥与加密口令仅保存在本机浏览器；云端备份仍使用 AES-GCM 端到端加密。</p>
+        <div class="settings-card sync-card">
+          <label class="sync-field" for="url"><span>同步服务地址</span><input id="url" type="url" inputmode="url" placeholder="https://…" autocapitalize="off" autocomplete="url" spellcheck="false"></label>
+          <label class="sync-field" for="key"><span>同步访问密钥</span><input id="key" type="password" placeholder="SYNC_KEY" autocomplete="off"></label>
+          <label class="sync-field" for="pass"><span>加密口令</span><input id="pass" type="password" placeholder="至少 8 位" autocomplete="new-password"></label>
+        </div>
+        <div class="settings-actions">
+          <button class="settings-primary" id="link" type="button">保存并同步</button>
+          <button class="settings-secondary" id="unlink" type="button">停用云同步</button>
+        </div>
+      </section>
+
+      <section class="settings-section" style="--i:3">
+        <div class="settings-section-head"><h3>数据</h3><span>DANGER</span></div>
+        <div class="settings-card danger-card">
+          <div class="danger-copy"><strong>清空本机数据</strong><small>会同时移除本机上的云同步凭据；云端已有备份不会自动删除。</small></div>
+          <button class="danger-btn" id="wipe" type="button">清空本机数据</button>
+        </div>
+      </section>
+    </div>
+
+    <footer class="settings-foot">
+      <button class="settings-done" type="button">完成</button>
+    </footer>
   </div>
+</dialog>
+<dialog id="sheet"><form method="dialog"><h2 id="stitle"></h2><h3>考勤</h3><div class="g"><label class="li">请假（计 8.5h）<input type="checkbox" id="fleave"></label><label class="li">上班<input type="time" id="fin"></label><label class="li">下班<input type="time" id="fout"></label></div><p id="err"></p><button type="button" class="w main" id="save">保存</button><button class="w">取消</button></form></dialog>
+<script>(()=>{var J="08:00",q="09:00",kt=Object.freeze([{start:"12:00",end:"13:30",hours:1.5},{start:"17:30",end:"18:00",hours:.5}]),gt=Object.freeze([1,2,3,4,5]),yt=Object.freeze(["周日","周一","周二","周三","周四","周五","周六"]),wt=Object.freeze(["周一","周二","周三","周四","周五","周六","周日"]),d=Object.freeze({PRE:"pre",FUTURE:"future",REST:"rest",PENDING:"pending",WORKING:"working",DONE:"done",LEAVE:"leave",MISSING:"missing",MISSING_OUT:"missing-out",INVALID:"invalid"});function v(t){return String(t).padStart(2,"0")}function H(t){return`${t.getFullYear()}-${v(t.getMonth()+1)}-${v(t.getDate())}`}function h(t=new Date){return H(t)}function W(t){if(typeof t!="string"||!/^\d{4}-\d{2}-\d{2}$/.test(t))return!1;let[e,n,r]=t.split("-").map(Number);if(n<1||n>12)return!1;let o=new Date(e,n-1,r);return H(o)===t}function X(t){let[e,n,r]=t.split("-").map(Number);return new Date(e,n-1,r)}function Q(t,e){let n=X(t);return n.setDate(n.getDate()+e),H(n)}function xt(t,e){return`${t}-${v(e+1)}`}function vt(t){return t.slice(0,7)}function It(t,e){return`${t}-${v(e+1)}-01`}function Ot(t,e){return H(new Date(t,e+1,0))}function St(t,e){return new Date(t,e+1,0).getDate()}function Y(t){return X(t).getDay()}function Dt(t){return yt[Y(t)]}function b(t,e=gt){return e.includes(Y(t))}function f(t){if(typeof t!="string")return null;let e=t.match(/^(\d{1,2}):(\d{2})$/);if(!e)return null;let n=Number(e[1]),r=Number(e[2]);return n<0||n>23||r<0||r>59?null:n*60+r}function $t(t){let e=(Math.round(t)%1440+1440)%1440;return`${v(Math.floor(e/60))}:${v(e%60)}`}function Z(t){return t.getHours()*60+t.getMinutes()+t.getSeconds()/60}function Et(t){let e=Z(t);return e>=f(J)&&e<f(q)}function Tt(t,e,n,r){return Math.max(0,Math.min(e,r)-Math.max(t,n))}function tt(t,e){if(!Number.isFinite(t)||!Number.isFinite(e)||e<=t)return 0;let n=0;for(let r of kt){let o=f(r.start),c=f(r.end);o===null||c===null||(n+=Tt(t,e,o,c))}return n}function et(t,e){return tt(t,e)/60}function At(t,e){let n=f(t),r=f(e);return n===null||r===null||r<=n?0:Math.max(0,(r-n)/60-et(n,r))}function C(t=new Date){return{version:1,startedAt:h(t),records:{}}}function P(t,{now:e=new Date,today:n=h(e)}={}){if(!t)return 0;if(t.leave)return 8.5;if(t.checkIn&&t.checkOut)return At(t.checkIn,t.checkOut);if(t.checkIn&&!t.checkOut&&t.date===n){let r=f(t.checkIn);if(r===null)return 0;let o=Z(e);return o<=r?0:Math.max(0,(o-r)/60-et(r,o))}return 0}function nt(t,e,{today:n=h(),accountingStart:r=null}={}){if(e>n)return d.FUTURE;if(t?.leave)return d.LEAVE;if(t?.checkIn&&t?.checkOut){let o=f(t.checkIn),c=f(t.checkOut);return o===null||c===null||c<=o?d.INVALID:d.DONE}return t?.checkIn&&!t?.checkOut?e===n?d.WORKING:d.MISSING_OUT:t?.checkOut&&!t?.checkIn?d.INVALID:e===n?b(e)?d.PENDING:d.REST:b(e)?!r||e<r?d.PRE:d.MISSING:d.REST}function w(t,e){if(!t||!e||t>e)return 0;let n=0;for(let r=t;r<=e;r=Q(r,1))b(r)&&(n+=1);return n}function bt(t,e,n){let r=null;for(let o of Object.values(t))!o?.date||!o.date.startsWith(e)||o.date>n||(!r||o.date<r)&&(r=o.date);return r}function rt(t,e,n,r=new Date){let o=h(r),c=xt(e,n),s=vt(o),i=It(e,n),u=Ot(e,n),l=c===s,p=c<s,m=c>s,E={year:e,monthIndex:n,targetMonth:c,startOfMonth:i,endOfMonth:u,today:o,isCurrent:l,isPast:p,isFuture:m,tracked:!1,startKey:null,asOfKey:null,elapsedWorkdays:0,workdaysInMonth:w(i,u),targetHours:0,fullMonthTarget:0,creditedHours:0,average:null,aheadHours:0,enough:!1,remainingWorkdays:0,records:[]};if(m)return E;let y=l?o:u,V=`${e}-${v(n+1)}-`,L=Object.values(t.records).filter(x=>x?.date?.startsWith(V)&&x.date<=y).sort((x,mt)=>x.date.localeCompare(mt.date)),O=W(t.startedAt)?t.startedAt:null,N=bt(t.records,V,y),D=null;if(N)if(O&&O<=y){let x=O>i?O:i;D=N<x?N:x}else D=N;else O&&O<=y&&(D=O>i?O:i);if(!D)return{...E,asOfKey:y,records:L};let R=w(D,y),T=R*8.5,A=0;for(let x of L)A+=P(x,{now:r,today:o});let dt=R>0?A/R:null,ft=T>0?A-T:0,ht=T>0&&A+1e-9>=T,B=w(i,u),pt=l?w(Q(o,1),u):0;return{...E,tracked:!0,startKey:D,asOfKey:y,elapsedWorkdays:R,workdaysInMonth:B,targetHours:T,fullMonthTarget:B*8.5,creditedHours:A,average:dt,aheadHours:ft,enough:ht,remainingWorkdays:pt,records:L}}function Mt(t){if(!t?.checkIn)return null;let e=f(t.checkIn);if(e===null)return null;let n=8.5*60,r=e+n;for(let o=0;o<4;o+=1){let c=e+n+tt(e,r);if(c===r)return r;r=c}return r}function ot(t,e=new Date){let n=h(e),r=e.getFullYear(),o=e.getMonth(),c=rt(t,r,o,e),s=t.records[n]??null,i=nt(s,n,{today:n,accountingStart:c.startKey}),u=b(n),l=Et(e),p=Mt(s),m=P(s,{now:e,today:n});return{today:n,year:r,monthIndex:o,monthStats:c,record:s,status:i,isWorkday:u,windowOpen:l,clockInWindow:{start:J,end:q},expectedOut:p===null?null:$t(p),netToday:m,targetToday:8.5,remainingToday:Math.max(0,8.5-m),canStopToday:c.enough&&u}}function Nt(t,e){return(new Date(t,e,1).getDay()+6)%7}function ct(t,e,n,r=new Date){let o=rt(t,e,n,r),c=h(r),s=[],i=Nt(e,n);for(let u=0;u<i;u+=1)s.push({key:null,empty:!0});for(let u=1;u<=St(e,n);u+=1){let l=`${e}-${v(n+1)}-${v(u)}`,p=t.records[l]??null,m=nt(p,l,{today:c,accountingStart:o.startKey});s.push({key:l,empty:!1,day:u,weekday:Y(l),weekdayName:Dt(l),isWorkday:b(l),isToday:l===c,isFuture:l>c,record:p,status:m,hours:P(p,{now:r,today:c})})}return{year:e,monthIndex:n,cells:s,leading:i,stats:o}}function j(t,e){if(!e||typeof e!="object")throw new Error(`记录 ${t} 格式无效。`);let n=e.leave===!0,r=e.checkIn??null,o=e.checkOut??null;if(r!==null&&f(r)===null)throw new Error(`记录 ${t} 的上班时间格式无效，应为 HH:mm。`);if(o!==null&&f(o)===null)throw new Error(`记录 ${t} 的下班时间格式无效，应为 HH:mm。`);if(o!==null&&r===null)throw new Error(`记录 ${t} 有下班时间但缺少上班时间。`);return n&&(r=null,o=null),!n&&r===null&&o===null?null:{date:t,leave:n,checkIn:r,checkOut:o}}function at(t,e=new Date){if(!t||typeof t!="object"||Array.isArray(t))throw new Error("备份文件不是有效的 JSON 对象。");if(t.version!==void 0&&t.version!==1)throw new Error(`不支持的备份版本：${t.version}`);if(!t.records||typeof t.records!="object"||Array.isArray(t.records))throw new Error("备份文件缺少 records 数据。");let n={},r=Object.entries(t.records);if(r.length>1e4)throw new Error("记录数量过多，无法导入。");for(let[c,s]of r){if(!W(c))throw new Error(`备份中有无效日期：${c}`);let i=s&&typeof s=="object"?{...s,date:c}:s,u=j(c,i);u&&(n[c]=u)}let o=t.startedAt;if(!W(o)){let c=Object.keys(n).sort();o=c.length?c[0]:h(e)}return{version:1,startedAt:o,records:n}}var M="clockin.data.v1";function st(t=new Date){let e=null;try{e=localStorage.getItem(M)}catch{return C(t)}if(!e){let n=C(t);try{localStorage.setItem(M,JSON.stringify(n))}catch{}return n}try{return at(JSON.parse(e),t)}catch{try{localStorage.setItem(`${M}.broken`,e)}catch{}let n=C(t);try{localStorage.setItem(M,JSON.stringify(n))}catch{}return n}}function ut(t){localStorage.setItem(M,JSON.stringify(t))}var a=t=>document.getElementById(t),k=st(),I=new Date,S,g,$,it=()=>new Date().toTimeString().slice(0,5);function F(){let t=new Date,n=h(),e=k.records[n],w=b(n),o=Et(t);a("clock").textContent=it(),a("date").textContent=t.toLocaleDateString("zh-CN",{month:"long",day:"numeric",weekday:"long"}),a("leave").hidden=!w&&!e?.leave,!a("card").classList.contains("feeding")&&!$&&(a("leave-label").textContent=e?.leave?"取消今日请假":w?"今日请假":"今日休息"),a("punch").disabled=!!(e?.leave||e?.checkOut),a("punch").textContent=e?.leave?"今日请假":e?.checkOut?"今日已完成":e?.checkIn?"下班打卡":w&&o?"上班打卡":"手动补记",live()}function z(){
+ let monthView=ct(k,I.getFullYear(),I.getMonth()),stats=monthView.stats;
+ a("month").textContent=`${I.getFullYear()} 年 ${I.getMonth()+1} 月`;
+ let delta=stats.creditedHours-stats.targetHours;
+ a("sum").innerHTML=[["已累计",stats.creditedHours],["本月目标",stats.targetHours],["差额",delta]].map(([label,value],index)=>`<div>${label}<b>${index===2?(value>0?"+":"")+value.toFixed(1):value.toFixed(1)}<small> h</small></b></div>`).join("");
+ let todayState=ot(k);
+ renderMonthNote(stats);
+ renderTodayLive(todayState);
+ let cell=(key,field,value)=>value?`<em class="${field==="checkOut"?"blue":""} ${g===key+field?"stamp":""}">${value}</em>`:"<i></i>";
+ a("rows").innerHTML=monthView.cells.filter(item=>!item.empty).map((item,index)=>{let record=item.record||{};return `<button class="r ${item.isToday?"today":""} ${item.isWorkday?"":"off"}" style="--i:${Math.min(index,16)}" data-k="${item.key}" ${item.isFuture?"disabled":""}><span>${item.day} ${item.weekdayName.slice(-1)}</span>${record.leave?`<em class="${g===item.key+"leave"?"stamp":""}">请</em><em class="${g===item.key+"leave"?"stamp":""}">假</em>`:cell(item.key,"checkIn",record.checkIn)+cell(item.key,"checkOut",record.checkOut)}<span>${item.hours?item.hours.toFixed(1):""}</span></button>`}).join("");
+ requestAnimationFrame(()=>{let viewport=a("rows-window"),todayRow=viewport?.querySelector(`[data-k="${h()}"]`);if(!viewport)return;if(I.getFullYear()===new Date().getFullYear()&&I.getMonth()===new Date().getMonth()&&todayRow){let top=todayRow.getBoundingClientRect().top-viewport.getBoundingClientRect().top+viewport.scrollTop;viewport.scrollTop=Math.max(0,top-(viewport.clientHeight-todayRow.offsetHeight)/2)}else viewport.scrollTop=0});
+}function renderSum(stats){let delta=stats.creditedHours-stats.targetHours;a("sum").innerHTML=[["已累计",stats.creditedHours],["本月目标",stats.targetHours],["差额",delta]].map(([label,value],index)=>`<div>${label}<b>${index===2?(value>0?"+":"")+value.toFixed(1):value.toFixed(1)}<small> h</small></b></div>`).join("")}function renderMonthNote(stats){let text=!stats.tracked?"记录会从首次打卡开始累计":stats.enough?"本月工时目标已达成":`距离本月目标还差 ${Math.max(0,stats.targetHours-stats.creditedHours).toFixed(1)} 小时`,el=a("note");if(el.textContent!==text)el.textContent=text}function renderTodayLive(todayState){let rec=todayState.record,text="";if(rec?.leave)text="今日请假 · 计入 8.5h";else if(rec?.checkIn&&!rec?.checkOut)text=`今日净工时 ${todayState.netToday.toFixed(2)}h · 预计 ${todayState.expectedOut} 下班`;else if(rec?.checkOut)text=`今日净工时 ${todayState.netToday.toFixed(2)}h · 已完成`;let el=a("today-live");if(el.textContent!==text)el.textContent=text}function live(){let now=new Date(),todayState=ot(k);renderTodayLive(todayState);if(I.getFullYear()!==now.getFullYear()||I.getMonth()!==now.getMonth())return;let stats=ct(k,I.getFullYear(),I.getMonth()).stats;renderSum(stats);renderMonthNote(stats);let row=a("rows")?.querySelector(`[data-k="${todayState.today}"]`);if(!row)return;let net=row.querySelector(":scope > span:last-child");if(net)net.textContent=todayState.netToday?todayState.netToday.toFixed(1):""}function G(t,e){e.leave||e.checkIn||e.checkOut?k.records[t]=j(t,e):delete k.records[t],ut(k),F(),z(),dispatchEvent(new Event("saved"))}var K=!1;a("punch").onclick=()=>{if(K)return;let t=h(),e=k.records[t]||{};if(e.leave||e.checkOut)return;if(!e.checkIn&&(!b(t)||!Et(new Date()))){openDay(t);return}let n=e.checkIn?"checkOut":"checkIn";I=new Date,g=t+n,G(t,{...e,[n]:it()}),g=null,navigator.vibrate?.(20),U()};function U(t=h()){
+ const card=a("card"),slot=document.querySelector(".slot"),machine=document.querySelector(".machine"),row=a("rows").querySelector(`[data-k="${t}"]`);
+ if(!card||!slot||!machine||!row||K)return;
+ const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+ const view=a("rows-window");
+ K=true;
+ const runFeed=()=>{window.v11Feed(row,()=>{K=false});return;
+  const lead=slot.querySelector(".paper-lead");
+  if(reduce){K=false;return}
+  const duration=820;
+  const animations=[];
+  /* Only the short leading edge inside the slot travels. The curved neck and monthly sheet are fixed. */
+  if(lead)animations.push(lead.animate([
+   {transform:"translateY(0) scaleY(1)",opacity:1},
+   {transform:"translateY(-5px) scaleY(.58)",opacity:.88,offset:.34,easing:"cubic-bezier(.22,.7,.2,1)"},
+   {transform:"translateY(-5px) scaleY(.58)",opacity:.88,offset:.58},
+   {transform:"translateY(0) scaleY(1)",opacity:1}
+  ],{duration,easing:"cubic-bezier(.2,.72,.24,1)",fill:"none"}));
+  const neck=card.querySelector(".paper-neck");
+  if(neck)animations.push(neck.animate([
+   {translate:"0 0"},
+   {translate:"0 -4px",offset:.34,easing:"cubic-bezier(.22,.7,.2,1)"},
+   {translate:"0 -4px",offset:.58},
+   {translate:"0 0"}
+  ],{duration,easing:"cubic-bezier(.2,.72,.24,1)",fill:"none"}));
+  const pressAt=duration*.40;
+  const pressTimer=setTimeout(()=>{
+   navigator.vibrate?.([14,18,14]);
+   machine.animate([
+    {transform:"translateY(0)"},
+    {transform:"translateY(1px)"},
+    {transform:"translateY(-.25px)"},
+    {transform:"translateY(0)"}
+   ],{duration:190,easing:"cubic-bezier(.2,.7,.2,1)"});
+   slot.animate([
+    {filter:"brightness(1)"},
+    {filter:"brightness(1.32)"},
+    {filter:"brightness(1)"}
+   ],{duration:210,easing:"ease-out"});
+  },pressAt);
+  const finish=()=>{clearTimeout(pressTimer);K=false};
+  if(animations.length){Promise.all(animations.map(animation=>animation.finished.catch(()=>null))).then(finish)}
+  else setTimeout(finish,duration);
+ };
+ // Only scroll the inner day-list when editing an older date. Never translate the whole paper sheet or page.
+ if(view){
+  const viewBox=view.getBoundingClientRect(),rowBox=row.getBoundingClientRect();
+  const outside=rowBox.top<viewBox.top+8||rowBox.bottom>viewBox.bottom-8;
+  if(outside&&!reduce){
+   const delta=rowBox.top-viewBox.top-(view.clientHeight-row.offsetHeight)/2;
+   view.scrollTo({top:view.scrollTop+delta,behavior:"smooth"});
+   setTimeout(runFeed,300);
+   return;
+  }
+ }
+ runFeed();
+}function openDay(t){if(t>h())return;S=t;let n=k.records[t]||{};a("stitle").textContent=t,a("err").textContent="",a("fleave").checked=!!n.leave,a("fin").value=n.checkIn||"",a("fout").value=n.checkOut||"",a("sheet").showModal()}a("rows").onclick=t=>{let e=t.target.closest("[data-k]");e&&openDay(e.dataset.k)};a("save").onclick=()=>{try{let t=a("fleave").checked&&!k.records[S]?.leave;t&&(g=S+"leave"),G(S,{leave:a("fleave").checked,checkIn:a("fin").value||null,checkOut:a("fout").value||null}),g=null,a("sheet").close(),t&&U(S)}catch(t){g=null,a("err").textContent=t.message}};a("leave").onclick=()=>{if(K)return;let t=h(),e=k.records[t]||{};if(!b(t)&&!e.leave)return;if(!e.leave&&e.checkIn&&!$){a("leave-label").textContent="再点一次以清除今日时间",$=setTimeout(()=>{$=null,F()},3e3);return}clearTimeout($),$=null,I=new Date,g=t+"leave",G(t,{...e,leave:!e.leave}),g=null,navigator.vibrate?.(20),U(t)};for(let[t,e]of[["prev",-1],["next",1]])a(t).onclick=()=>{I=new Date(I.getFullYear(),I.getMonth()+e,1),z(),a("card").animate([{transform:`translateX(${e*110}%) rotate(${e*6}deg)`},{transform:"none"}],{duration:600,easing:"cubic-bezier(.32,.72,0,1)"})};setInterval(F,5e3);F();z();var _=(t,e,n,r,o)=>`<line y1="${-e}" y2="${-n}" style="stroke:${o}" stroke-width="${r}" stroke-linecap="round" transform="rotate(${t})"/>`;function lt(){let t=new Date,e=t.getMinutes()+t.getSeconds()/60;const dial=a("dial");dial.innerHTML=`<defs>
+<radialGradient id="dialFace" cx="36%" cy="28%" r="78%"><stop offset="0" stop-color="#fff9e9"/><stop offset=".62" stop-color="#eee2c4"/><stop offset="1" stop-color="#b9a77e"/></radialGradient>
+<linearGradient id="dialBezel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff0bd"/><stop offset=".16" stop-color="#a7864c"/><stop offset=".34" stop-color="#ead59a"/><stop offset=".58" stop-color="#806538"/><stop offset=".78" stop-color="#d3b878"/><stop offset="1" stop-color="#574529"/></linearGradient>
+<linearGradient id="dialGlass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".48"/><stop offset=".45" stop-color="#ffffff" stop-opacity=".05"/><stop offset="1" stop-color="#322817" stop-opacity=".2"/></linearGradient>
+<filter id="dialShadow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.7"/></filter>
+</defs>
+<circle r="59.5" fill="#070b0a" opacity=".7" filter="url(#dialShadow)" transform="translate(0 2)"/>
+<circle r="59" fill="url(#dialBezel)" stroke="#e8d8a8" stroke-width=".8"/>
+<circle r="54.7" fill="#3b3020" stroke="#5d4b2c" stroke-width="1.1"/>
+<circle r="52.2" fill="url(#dialFace)" stroke="#f4e8c9" stroke-width="1.1"/>
+<circle r="48.7" fill="none" stroke="#8e7952" stroke-opacity=".38" stroke-width=".6"/>
+${Array.from({length:60},(n,r)=>_(r*6,r%5?46.5:42.4,48.4,r%5?.65:1.8,r%5?'#7b6b4d':'#343126')).join('')}
+<g fill="#4a4030" font-family="Georgia,serif" font-size="7.4" text-anchor="middle" dominant-baseline="middle"><text x="0" y="-34">12</text><text x="34" y="0">3</text><text x="0" y="35">6</text><text x="-34" y="0">9</text></g>
+<path d="M-18 -20 Q0 -48 22 -43 Q9 -48 -5 -37Z" fill="#fff" opacity=".18"/>
+${_(t.getHours()%12*30+e/2,-5.5,26.5,3.6,'#25251f')}
+${_(e*6,-7.5,39.5,2.2,'#302c23')}
+${_(t.getSeconds()*6,-10,43,1.05,'#a53a2a')}
+<circle r="4.3" fill="url(#dialBezel)" stroke="#5c4b2d" stroke-width=".8"/><circle r="1.2" fill="#342b1d"/>
+<circle r="52" fill="url(#dialGlass)" pointer-events="none"/>`;}setInterval(lt,1e3);lt();})();
+</script><script>(()=>{var Tt=Object.freeze([{start:"12:00",end:"13:30",hours:1.5},{start:"17:30",end:"18:00",hours:.5}]),Nt=Object.freeze([1,2,3,4,5]),$t=Object.freeze(["周日","周一","周二","周三","周四","周五","周六"]),Qt=Object.freeze(["周一","周二","周三","周四","周五","周六","周日"]),f=Object.freeze({PRE:"pre",FUTURE:"future",REST:"rest",PENDING:"pending",WORKING:"working",DONE:"done",LEAVE:"leave",MISSING:"missing",MISSING_OUT:"missing-out",INVALID:"invalid"});function g(t){return String(t).padStart(2,"0")}function W(t){return`${t.getFullYear()}-${g(t.getMonth()+1)}-${g(t.getDate())}`}function k(t=new Date){return W(t)}function I(t){if(typeof t!="string"||!/^\d{4}-\d{2}-\d{2}$/.test(t))return!1;let[e,n,r]=t.split("-").map(Number);if(n<1||n>12)return!1;let o=new Date(e,n-1,r);return W(o)===t}function Ct(t){let[e,n,r]=t.split("-").map(Number);return new Date(e,n-1,r)}function X(t){return Ct(t).getDay()}function Z(t){return $t[X(t)]}function q(t,e=Nt){return e.includes(X(t))}function u(t){if(typeof t!="string")return null;let e=t.match(/^(\d{1,2}):(\d{2})$/);if(!e)return null;let n=Number(e[1]),r=Number(e[2]);return n<0||n>23||r<0||r>59?null:n*60+r}function _(t){return t.getHours()*60+t.getMinutes()+t.getSeconds()/60}function Q(t,e){let n=u(t),r=u(e);if(n===null||r===null)return 0;let o=(r-n)/60;return o>0?o:0}function Lt(t,e,n,r){return Math.max(0,Math.min(e,r)-Math.max(t,n))}function Rt(t,e){if(!Number.isFinite(t)||!Number.isFinite(e)||e<=t)return 0;let n=0;for(let r of Tt){let o=u(r.start),s=u(r.end);o===null||s===null||(n+=Lt(t,e,o,s))}return n}function b(t,e){return Rt(t,e)/60}function tt(t,e){let n=u(t),r=u(e);return n===null||r===null||r<=n?0:b(n,r)}function Kt(t,e){let n=u(t),r=u(e);return n===null||r===null||r<=n?0:Math.max(0,(r-n)/60-b(n,r))}function E(t=new Date){return{version:1,startedAt:k(t),records:{}}}function M(t,{now:e=new Date,today:n=k(e)}={}){if(!t)return 0;if(t.leave)return 8.5;if(t.checkIn&&t.checkOut)return Kt(t.checkIn,t.checkOut);if(t.checkIn&&!t.checkOut&&t.date===n){let r=u(t.checkIn);if(r===null)return 0;let o=_(e);return o<=r?0:Math.max(0,(o-r)/60-b(r,o))}return 0}function et(t,e,{today:n=k(),accountingStart:r=null}={}){if(e>n)return f.FUTURE;if(t?.leave)return f.LEAVE;if(t?.checkIn&&t?.checkOut){let o=u(t.checkIn),s=u(t.checkOut);return o===null||s===null||s<=o?f.INVALID:f.DONE}return t?.checkIn&&!t?.checkOut?e===n?f.WORKING:f.MISSING_OUT:t?.checkOut&&!t?.checkIn?f.INVALID:e===n?q(e)?f.PENDING:f.REST:q(e)?!r||e<r?f.PRE:f.MISSING:f.REST}function H(t,e){if(!e||typeof e!="object")throw new Error(`记录 ${t} 格式无效。`);let n=e.leave===!0,r=e.checkIn??null,o=e.checkOut??null;if(r!==null&&u(r)===null)throw new Error(`记录 ${t} 的上班时间格式无效，应为 HH:mm。`);if(o!==null&&u(o)===null)throw new Error(`记录 ${t} 的下班时间格式无效，应为 HH:mm。`);if(o!==null&&r===null)throw new Error(`记录 ${t} 有下班时间但缺少上班时间。`);return n&&(r=null,o=null),!n&&r===null&&o===null?null:{date:t,leave:n,checkIn:r,checkOut:o}}function m(t,e=new Date){if(!t||typeof t!="object"||Array.isArray(t))throw new Error("备份文件不是有效的 JSON 对象。");if(t.version!==void 0&&t.version!==1)throw new Error(`不支持的备份版本：${t.version}`);if(!t.records||typeof t.records!="object"||Array.isArray(t.records))throw new Error("备份文件缺少 records 数据。");let n={},r=Object.entries(t.records);if(r.length>1e4)throw new Error("记录数量过多，无法导入。");for(let[s,c]of r){if(!I(s))throw new Error(`备份中有无效日期：${s}`);let a=c&&typeof c=="object"?{...c,date:s}:c,i=H(s,a);i&&(n[s]=i)}let o=t.startedAt;if(!I(o)){let s=Object.keys(n).sort();o=s.length?s[0]:k(e)}return{version:1,startedAt:o,records:n}}function nt(t,e=new Date){return{app:"clockin-app",version:1,exportedAt:e.toISOString(),startedAt:t.startedAt,records:t.records}}var G="clockin.sync.v1",_t=21e4,at="clockin-sync",it=1,rt=16,Mt=12,ot=new Map,D=class extends Error{constructor(e,n,r){super(r||n||"Sync request failed"),this.status=e,this.code=n}};function T(){let raw=null;try{raw=localStorage.getItem(G)}catch{return null}if(!raw)return null;try{let saved=JSON.parse(raw);if(!saved||typeof saved!=="object"||typeof saved.workerUrl!=="string"||!saved.workerUrl.trim())return null;return{version:1,workerUrl:saved.workerUrl,syncKey:typeof saved.syncKey==="string"?saved.syncKey:"",passphrase:typeof saved.passphrase==="string"?saved.passphrase:"",lastSha:typeof saved.lastSha==="string"&&saved.lastSha?saved.lastSha:null,lastSyncedAt:typeof saved.lastSyncedAt==="string"?saved.lastSyncedAt:null,dirty:saved.dirty===true}}catch{return null}}function U(t){let saved={version:1,workerUrl:t.workerUrl,syncKey:t.syncKey||"",passphrase:t.passphrase||"",lastSha:typeof t.lastSha==="string"?t.lastSha:null,lastSyncedAt:typeof t.lastSyncedAt==="string"?t.lastSyncedAt:null,dirty:t.dirty===true};localStorage.setItem(G,JSON.stringify(saved))}function z(){try{localStorage.removeItem(G)}catch{}}function Ht(t){let e=String(t||"").trim();if(!e)throw new Error("请填写同步服务地址。");let n;try{n=new URL(e)}catch{throw new Error("同步服务地址格式不正确。")}let r=["localhost","127.0.0.1","::1","[::1]"].includes(n.hostname);if(n.protocol!=="https:"&&!(n.protocol==="http:"&&r))throw new Error("同步服务地址必须使用 HTTPS（本地测试可用 localhost）。");if(n.username||n.password)throw new Error("同步服务地址不能包含账号或密码。");if(n.search||n.hash)throw new Error("同步服务地址不能包含查询参数或片段。");let o=n.pathname.replace(/\/+$/,"");return o.endsWith("/sync")&&(o=o.slice(0,-5)),`${n.origin}${o}`}function Ft(t){return`${Ht(t)}/sync`}function st(t){let e=Object.keys(t?.records||{}).sort().map(n=>{let r=t.records[n];return[n,{date:r.date,leave:!!r.leave,checkIn:r.checkIn??null,checkOut:r.checkOut??null}]});return JSON.stringify({version:t?.version??1,startedAt:t?.startedAt,records:e})}function B(t,e){return st(t)===st(e)}function jt(t){return Object.keys(t?.records||{}).length}async function ut(t,e,n){let r=`${n}:${F(e)}:${t}`,o=ot.get(r);if(o)return o;let s=P(),c=await s.subtle.importKey("raw",new TextEncoder().encode(t),"PBKDF2",!1,["deriveKey"]),a=await s.subtle.deriveKey({name:"PBKDF2",salt:e,iterations:n,hash:"SHA-256"},c,{name:"AES-GCM",length:256},!1,["encrypt","decrypt"]);return ot.set(r,a),a}function P(){if(!globalThis.crypto?.subtle)throw new Error("当前页面不是安全上下文，无法使用端到端加密。");return globalThis.crypto}function Ut(t){return{format:at,version:it,savedAt:new Date().toISOString(),data:{version:t.version??1,startedAt:t.startedAt,records:t.records}}}async function lt(t,e,n={}){if(typeof e!="string"||e.length<8)throw new Error("加密口令至少需要 8 位。");let r=P(),o=n.salt?j(n.salt):ct(rt);if(o.length!==rt)throw new Error("加密盐长度无效。");let s=Number.isInteger(n.iterations)?n.iterations:_t,c=ct(Mt),a=await ut(e,o,s),i=JSON.stringify(Ut(t)),h=new Uint8Array(await r.subtle.encrypt({name:"AES-GCM",iv:c},a,new TextEncoder().encode(i)));return{v:1,kdf:"PBKDF2-SHA256",iterations:s,salt:F(o),iv:F(c),ciphertext:F(h)}}async function ft(t,e){if(!Pt(t))throw new Error("云端加密数据格式无效。");if(typeof e!="string"||!e)throw new Error("缺少加密口令。");let n=P(),r;try{let s=j(t.salt),c=j(t.iv),a=await ut(e,s,t.iterations);r=await n.subtle.decrypt({name:"AES-GCM",iv:c},a,j(t.ciphertext))}catch{throw new Error("加密口令不正确，无法解密云端数据。")}let o;try{o=JSON.parse(new TextDecoder().decode(r))}catch{throw new Error("云端数据无法解析。")}if(!o||o.format!==at||o.version!==it)throw new Error("云端同步数据版本不兼容。");try{return m(o.data,new Date)}catch{throw new Error("云端同步数据校验失败。")}}function Pt(t){if(!t||typeof t!="object"||Array.isArray(t)||t.v!==1||t.kdf!=="PBKDF2-SHA256"||!Number.isInteger(t.iterations)||t.iterations<1e4||t.iterations>1e6)return!1;for(let e of["salt","iv","ciphertext"])if(typeof t[e]!="string"||!/^[A-Za-z0-9+/]+={0,2}$/.test(t[e]))return!1;return!0}function dt({local:t,remote:e,remoteSha:n,lastSha:r,dirty:o}){return e?B(t,e)?{action:"mark-synced",sha:n}:o?n&&n===r?{action:"push",baseSha:n}:{action:"conflict"}:{action:"adopt"}:jt(t)>0?{action:"push",baseSha:null}:{action:"mark-synced",sha:null}}async function ht(t){return yt(t,{method:"GET"})}async function pt(t,e,n){return yt(t,{method:"PUT",body:JSON.stringify({baseSha:e||null,envelope:n})})}async function yt(t,e){let n=new AbortController,r=setTimeout(()=>n.abort(),2e4),o;try{o=await fetch(Ft(t.workerUrl),{method:e.method,headers:{Authorization:`Bearer ${t.syncKey}`,...e.body?{"Content-Type":"application/json"}:{}},body:e.body,cache:"no-store",credentials:"omit",signal:n.signal})}catch(c){throw c?.name==="AbortError"?new D(0,"timeout","连接同步服务超时。"):new D(0,"network","无法连接同步服务。")}finally{clearTimeout(r)}let s=null;try{s=await o.json()}catch{}if(!o.ok)throw new D(o.status,s?.error||"http_error",s?.message||`同步服务返回 ${o.status}。`);return s}function ct(t){let e=new Uint8Array(t);return P().getRandomValues(e),e}function F(t){let e="";for(let n=0;n<t.length;n+=32768)e+=String.fromCharCode(...t.subarray(n,n+32768));return btoa(e)}function j(t){let e=atob(t),n=new Uint8Array(e.length);for(let r=0;r<e.length;r+=1)n[r]=e.charCodeAt(r);return n}var Gt=Object.freeze(["日期","星期","类型","上班时间","下班时间","时间跨度(小时)","固定休息(小时)","净工时(小时)","状态"]),zt={[f.LEAVE]:"请假",[f.DONE]:"完成",[f.WORKING]:"进行中",[f.MISSING_OUT]:"缺下班卡",[f.INVALID]:"时间有误"};function Bt(t){let e=String(t??"");return/[",\r\n]/.test(e)?`"${e.replaceAll('"','""')}"`:e}function w(t){return Number.isFinite(Number(t))?Number(t).toFixed(2):""}function St(t,e=new Date){let n=W(e),r=Object.values(t.records).sort((o,s)=>o.date.localeCompare(s.date)).map(o=>{let s=et(o,o.date,{today:n,accountingStart:null}),c=o.leave===!0,a=u(o.checkIn),i=u(o.checkOut),h="",p="",d="0.00";return c?p=w(M(o,{now:e,today:n})):a!==null&&i!==null?(h=w(Q(o.checkIn,o.checkOut)),p=w(M(o,{now:e,today:n})),d=w(tt(o.checkIn,o.checkOut))):o.date===n&&a!==null&&o.checkIn&&!o.checkOut&&(h=w(Math.max(0,(_(e)-a)/60)),p=w(M(o,{now:e,today:n})),d=w(b(a,_(e)))),[o.date,Z(o.date),c?"请假":"上班",o.checkIn??"",o.checkOut??"",h,d,p,zt[s]??""].map(Bt)});return`\uFEFF${[Gt,...r].map(o=>o.join(",")).join(`\r
+`)}\r
+`}function Vt(t){let e=String(t??"").replace(/^\uFEFF/,""),n=[],r=[],o="",s=!1;for(let c=0;c<e.length;c+=1){let a=e[c];if(s){a==='"'?e[c+1]==='"'?(o+='"',c+=1):s=!1:o+=a;continue}a==='"'?s=!0:a===","?(r.push(o),o=""):a===`
+`||a==="\r"?(a==="\r"&&e[c+1]===`
+`&&(c+=1),r.push(o),o="",r.some(i=>i.trim()!=="")&&n.push(r),r=[]):o+=a}return(o!==""||r.length)&&(r.push(o),r.some(c=>c.trim()!=="")&&n.push(r)),n}function N(t){return String(t??"").trim().toLowerCase().replace(/[\s_\-()（）]/g,"")}function A(t,e){let n=e.map(N);return t.findIndex(r=>n.includes(N(r)))}function Jt(t){let e=String(t??"").trim().match(/^(\d{4})[/.\-](\d{1,2})[/.\-](\d{1,2})$/);if(!e)return null;let n=`${e[1]}-${g(Number(e[2]))}-${g(Number(e[3]))}`;return I(n)?n:null}function mt(t){let e=String(t??"").trim();if(!e)return null;let n=e.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);if(!n)return null;let r=Number(n[1]),o=Number(n[2]);return r>23||o>59?null:`${g(r)}:${g(o)}`}function qt(t){return["1","true","yes","y","是","请假","leave","on"].includes(String(t??"").trim().toLowerCase())}function kt(t){return t==="上班"||t==="下班"}function Xt(t){let e=N(t[0]??""),n=N(t[1]??"");return(e==="班次"||e==="类型")&&(n.includes("打卡时间")||n==="时间"||n==="date")}function wt(t){let n=String(t??"").trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?$/);if(!n)return null;let r=n[1];if(!I(r))return null;let o=Number(n[2]),s=Number(n[3]),c=n[4]===void 0?0:Number(n[4]);return o>23||s>59||c>59?null:{date:r,time:`${g(o)}:${g(s)}`}}function gt(t,e){let n=new Map;for(let s=e;s<t.length;s+=1){let c=t[s];if(!c.some(p=>String(p??"").trim()!==""))continue;let a=String(c[0]??"").trim();if(!kt(a))throw new Error(`WorkLog.csv 第 ${s+1} 行的班次只能是「上班」或「下班」：${a}`);let i=wt(c[1]);if(!i)throw new Error(`WorkLog.csv 第 ${s+1} 行的时间格式无效：${c[1]??""}`);n.has(i.date)||n.set(i.date,{ins:[],outs:[]});let h=n.get(i.date);a==="上班"?h.ins.push(i.time):h.outs.push(i.time)}let r={};for(let[s,c]of n){if(!c.ins.length){if(c.outs.length)throw new Error(`WorkLog.csv 中 ${s} 有下班打卡但缺少上班打卡。`);continue}let a=[...c.ins].sort((p,d)=>u(p)-u(d))[0],i=c.outs.length?[...c.outs].sort((p,d)=>u(p)-u(d))[c.outs.length-1]:null,h=H(s,{date:s,leave:!1,checkIn:a,checkOut:i});h&&(r[s]=h)}if(!Object.keys(r).length)throw new Error("WorkLog.csv 中没有可导入的打卡记录。");let o=Object.keys(r).sort()[0];return m({version:1,startedAt:o||k(),records:r},new Date)}function xt(t){let e=Vt(t);if(!e.length)throw new Error("WorkLog.csv 是空文件，没有可识别的记录。");let n=e[0].map(o=>String(o??"").trim());if(Xt(n))return gt(e,1);let r=N(n[0]??"");if(r==="日期"||r==="date")return Zt(e);if(kt(n[0])||wt(n[1]))return gt(e,0);throw new Error("无法识别 WorkLog.csv 格式：需要旧版表头或「上班/下班」打卡事件。")}function Zt(t){let e=t[0].map(d=>d.trim()),n=A(e,["日期","date"]),r=A(e,["上班时间","上班","上班打卡","clockin","checkin","start"]),o=A(e,["下班时间","下班","下班打卡","clockout","checkout","end"]),s=A(e,["是否请假","请假","leave"]),c=A(e,["类型","type"]),a=A(e,["状态","status"]);if(n<0)throw new Error("无法识别 WorkLog.csv 表头：缺少「日期」列。");if(r<0&&o<0&&s<0&&c<0)throw new Error("无法识别 WorkLog.csv 表头：至少需要「上班时间」「下班时间」或「是否请假」列。");let i={},h=0;for(let d=1;d<t.length;d+=1){let y=t[d];if(!y.some(x=>String(x??"").trim()!==""))continue;let L=Jt(y[n]);if(!L)throw new Error(`WorkLog.csv 第 ${d+1} 行的日期格式无效：${y[n]??""}`);let It=s>=0?y[s]:"",bt=c>=0?y[c]:"",Dt=a>=0?y[a]:"",O=qt(It)||String(bt).includes("请假")||String(Dt).includes("请假"),R=r>=0?mt(y[r]):null,K=o>=0?mt(y[o]):null;if(!O&&r>=0&&String(y[r]??"").trim()&&R===null)throw new Error(`WorkLog.csv 第 ${d+1} 行的上班时间格式无效：${y[r]}`);if(!O&&o>=0&&String(y[o]??"").trim()&&K===null)throw new Error(`WorkLog.csv 第 ${d+1} 行的下班时间格式无效：${y[o]}`);if(O&&(R=null,K=null),!O&&R===null&&K===null){h+=1;continue}try{let x=H(L,{date:L,leave:O,checkIn:R,checkOut:K});x&&(i[L]=x)}catch(x){throw new Error(`WorkLog.csv 第 ${d+1} 行：${x.message}`)}}if(!Object.keys(i).length)throw h?new Error("WorkLog.csv 中没有可导入的打卡记录。"):new Error("WorkLog.csv 中没有记录。");let p=Object.keys(i).sort()[0];return m({version:1,startedAt:p||k(),records:i},new Date)}var $="clockin.data.v1";function v(t=new Date){let e=null;try{e=localStorage.getItem($)}catch{return E(t)}if(!e){let n=E(t);try{localStorage.setItem($,JSON.stringify(n))}catch{}return n}try{return m(JSON.parse(e),t)}catch{try{localStorage.setItem(`${$}.broken`,e)}catch{}let n=E(t);try{localStorage.setItem($,JSON.stringify(n))}catch{}return n}}function Y(t){localStorage.setItem($,JSON.stringify(t))}var l=t=>document.getElementById(t),S=t=>l("msg").textContent=t;function At(t,e,n){let r=document.createElement("a");r.href=URL.createObjectURL(new Blob([e],{type:n})),r.download=t,r.click()}l("more").onclick=()=>{let t=T(),saved=null;try{saved=JSON.parse(localStorage.getItem(G)||"null")}catch{}l("url").value=t?.workerUrl||saved?.workerUrl||"",l("key").value=t?.syncKey||"",l("pass").value=t?.passphrase||"",S(t?.lastSyncedAt?`上次同步 ${new Date(t.lastSyncedAt).toLocaleString("zh-CN")}: ${t.syncKey&&t.passphrase?"已连接":"请填写访问密钥与加密口令"}`:"云同步未配置"),l("panel").showModal()};l("csv").onclick=()=>At("WorkLog.csv","\uFEFF"+St(v()).replace(/^\ufeff/,""),"text/csv");l("json").onclick=()=>At("clockin-backup.json",JSON.stringify(nt(v())),"application/json");var importMode="merge";l("imp").onclick=()=>{importMode="merge";l("file").value="";l("file").click()};l("imp-replace").onclick=()=>{importMode="replace";l("file").value="";l("file").click()};l("file").onchange=async t=>{try{let f=t.target.files[0];if(!f)return;let e=await f.text(),n=e.trim().startsWith("{")?m(JSON.parse(e)):xt(e),r=v();if(importMode==="replace")Y(n);else{Object.assign(r.records,n.records),n.startedAt<r.startedAt&&(r.startedAt=n.startedAt),Y(r)}vt(),location.reload()}catch(e){S(e.message)}};var Et;l("wipe").onclick=()=>{if(!Et){Et=!0,l("wipe").textContent="再点一次，清空本机数据";return}z(),Y(E()),location.reload()};function vt(){let t=T();t&&U({...t,dirty:!0})}var V=!1;async function C(){let t=T();if(!(!t||!t.syncKey||!t.passphrase||V||!navigator.onLine)){V=!0,S("同步中");try{let e=v(),n=await ht(t);if(!!n.envelope!=!!n.sha)throw new Error("云端返回的数据不完整");let r=n.envelope?m(await ft(n.envelope,t.passphrase)):null,o=dt({local:e,remote:r,remoteSha:n.sha,lastSha:t.lastSha,dirty:t.dirty});if(o.action==="conflict")if(confirm("本机和云端都有改动。用本机数据覆盖云端？"))o={action:"push",baseSha:n.sha};else if(confirm("改用云端数据覆盖本机？"))o={action:"adopt"};else return S("已暂缓同步");let s=o.sha??n.sha;if(o.action==="push"){let a=n.envelope?{salt:n.envelope.salt,iterations:n.envelope.iterations}:{};s=(await pt(t,o.baseSha,await lt(e,t.passphrase,a))).sha}o.action==="adopt"&&Y(r);let c=!B(e,v())&&o.action!=="adopt";U({...t,lastSha:s,lastSyncedAt:new Date().toISOString(),dirty:c}),S("已同步"),o.action==="adopt"&&location.reload()}catch(e){S(`同步失败：${e.message}`)}finally{V=!1}}}l("link").onclick=()=>{let t=l("url").value.trim(),e=l("key").value,n=l("pass").value;if(!t||!e||!n)return S("请填写同步服务地址、访问密钥和加密口令");let r=T();U({version:1,lastSha:null,dirty:!1,...r,workerUrl:t,syncKey:e,passphrase:n}),C()};l("unlink").onclick=()=>{z(),S("已停用云同步")};addEventListener("saved",()=>{vt(),C()});addEventListener("online",C);document.addEventListener("visibilitychange",()=>{document.hidden||C()});location.protocol.startsWith("http")&&navigator.serviceWorker?.register(new URL("./sw.js",location.href)).catch(()=>{});C();function Ot(t){document.documentElement.dataset.p=t;for(let e of l("pal").children)e.setAttribute("aria-pressed",String(e.dataset.v===t));try{localStorage.setItem("clockin.palette.v2",t)}catch{}}l("pal").onclick=t=>{let e=t.target.closest("[data-v]");e&&Ot(e.dataset.v)};var J;try{J=localStorage.getItem("clockin.palette.v2")}catch{}Ot(/^p[0-7]$/.test(J)?J:"p2");})();
+</script><style id="v11-slot">
+#card .paper-neck,.slot .paper-lead{display:none!important}
+.slot{height:14px!important;border-radius:7px!important;background:#030605!important;box-shadow:inset 0 5px 6px #000,0 -1px 0 #0009,0 2px 0 #c8b27b80!important}
+.card{z-index:31!important;padding-top:0!important}
+.card::before,.card::after{clip-path:polygon(3.2% 0,96.8% 0,98% 7px,99.2% 18px,100% 36px,100% 100%,0 100%,0 36px,.8% 18px,2% 7px)}
+.card::before{top:0!important}
+.card::after{content:"";position:absolute;z-index:3;left:0;right:0;top:0;height:46px;pointer-events:none;background:linear-gradient(#0b0f0ddd 0,#4a3f2acc 4px,#8d7a5670 10px,#fffdf4ee 20px,#e6dbc280 31px,#f4efdf00)}
+.clip{position:relative;z-index:2;overflow:hidden;padding-top:7px}.sheet{padding-top:36px}
+.stamp{animation-delay:2.3s!important}
+</style>
+<script>
+(()=>{const q=(s)=>document.querySelector(s),card=q("#card"),slot=q(".slot"),machine=q(".machine");
+const clip=document.createElement("div"),sheet=document.createElement("div");clip.className="clip";sheet.className="sheet";
+sheet.append(...card.querySelectorAll(":scope>:not(svg)"));clip.append(sheet);card.append(clip);
+const fit=()=>{card.style.setProperty("margin-top",`${slot.getBoundingClientRect().top+7-machine.getBoundingClientRect().bottom}px`,"important");card.style.setProperty("width",`${slot.offsetWidth}px`,"important")};
+fit();addEventListener("resize",fit);document.fonts?.ready.then(fit);
+window.v11Feed=(row,done)=>{
+ if(!row||matchMedia("(prefers-reduced-motion: reduce)").matches)return done();
+ scrollTo(0,0);
+ const top=card.getBoundingClientRect().top,box=row.getBoundingClientRect(),inside=box.bottom-top+6,peek=Math.max(0,box.top-top-64);
+ const run=(el,f)=>el.animate([[0,0],[inside,.28],[inside,.42],[peek,.62],[peek,.85],[0,1]].map(([d,offset])=>({...f(d),offset,easing:"cubic-bezier(.45,0,.2,1)"})),{duration:3600});
+ run(card,(d)=>({clipPath:`inset(0px -40px ${d}px -40px round 0 0 17px 17px)`}));
+ run(sheet,(d)=>({transform:`translateY(${-d}px)`})).onfinish=done;
+ setTimeout(()=>{navigator.vibrate?.([20,30,30]);machine.animate([{translate:"0 0"},{translate:"0 2px"},{translate:"0 -1px"},{translate:"0 0"}],{duration:240})},1150);
+};})();
+</script>
+<style id="v12-curl">:root[data-curl=a] .card::before,:root[data-curl=a] .card::after{clip-path:polygon(calc(100% - 9.00px) 0.0px,calc(100% - 7.30px) 2.8px,calc(100% - 5.81px) 5.7px,calc(100% - 4.51px) 8.5px,calc(100% - 3.40px) 11.3px,calc(100% - 2.47px) 14.2px,calc(100% - 1.71px) 17.0px,calc(100% - 1.10px) 19.8px,calc(100% - 0.64px) 22.7px,calc(100% - 0.32px) 25.5px,calc(100% - 0.12px) 28.3px,calc(100% - 0.02px) 31.2px,calc(100% - 0.00px) 34.0px,100% 100%,0 100%,0.00px 34.0px,0.02px 31.2px,0.12px 28.3px,0.32px 25.5px,0.64px 22.7px,1.10px 19.8px,1.71px 17.0px,2.47px 14.2px,3.40px 11.3px,4.51px 8.5px,5.81px 5.7px,7.30px 2.8px,9.00px 0.0px)!important}:root[data-curl=a] .card::after{height:40px!important;background:linear-gradient(#1a140ab3 0,#2a200f66 5px,#3a2e1826 13px,#fffaf040 24px,#fff0 40px)!important}:root[data-curl=b] .card::before,:root[data-curl=b] .card::after{clip-path:polygon(calc(100% - 16.00px) 0.0px,calc(100% - 12.98px) 4.7px,calc(100% - 10.33px) 9.3px,calc(100% - 8.02px) 14.0px,calc(100% - 6.05px) 18.7px,calc(100% - 4.39px) 23.3px,calc(100% - 3.03px) 28.0px,calc(100% - 1.96px) 32.7px,calc(100% - 1.15px) 37.3px,calc(100% - 0.57px) 42.0px,calc(100% - 0.22px) 46.7px,calc(100% - 0.04px) 51.3px,calc(100% - 0.00px) 56.0px,100% 100%,0 100%,0.00px 56.0px,0.04px 51.3px,0.22px 46.7px,0.57px 42.0px,1.15px 37.3px,1.96px 32.7px,3.03px 28.0px,4.39px 23.3px,6.05px 18.7px,8.02px 14.0px,10.33px 9.3px,12.98px 4.7px,16.00px 0.0px)!important}:root[data-curl=b] .card::after{height:60px!important;background:linear-gradient(90deg,#3a2c1224,#0000 14%,#0000 86%,#3a2c1224),linear-gradient(#140f07cc 0,#3a2e1866 7px,#6b593010 20px,#fffdf680 34px,#fff0 60px)!important}:root[data-curl=c] .card::before,:root[data-curl=c] .card::after{clip-path:none!important}:root[data-curl=c] .card::after{height:22px!important;background:linear-gradient(#140f0780 0,#140f0726 6px,#0000 22px)!important}</style><script>document.documentElement.dataset.curl=(location.hash.slice(1)||"a")</script>
 
-  <dialog class="modal" id="day-dialog" aria-labelledby="day-title">
-    <form class="modal-card" id="day-form" novalidate>
-      <header class="modal-head">
-        <div>
-          <p class="eyebrow" id="day-eyebrow">EDIT RECORD</p>
-          <h2 class="modal-title" id="day-title">编辑记录</h2>
-        </div>
-        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="关闭">
-          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
-        </button>
-      </header>
+<script>
+(() => {
+  const panel = document.getElementById("panel");
+  if (!panel) return;
+  const sheet = panel.querySelector(".settings-sheet");
+  const closeButton = panel.querySelector(".settings-close");
+  const doneButton = panel.querySelector(".settings-done");
+  const scrollArea = panel.querySelector(".settings-scroll");
+  const more = document.getElementById("more");
+  const status = document.getElementById("msg");
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let closing = false;
+  let closeTimer = 0;
 
-      <label class="switch-row" id="leave-row">
-        <input type="checkbox" id="day-leave">
-        <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
-        <span class="switch-text"><strong>请假</strong><span>计入 8.5h，无需上下班打卡</span></span>
-      </label>
+  function finishClose() {
+    clearTimeout(closeTimer);
+    closing = false;
+    panel.classList.remove("is-closing");
+    if (panel.open) panel.close();
+  }
 
-      <div class="field-grid">
-        <label class="field">
-          <span>上班时间</span>
-          <input type="time" id="day-in" step="60">
-        </label>
-        <label class="field">
-          <span>下班时间</span>
-          <input type="time" id="day-out" step="60">
-        </label>
-      </div>
+  function closeSettings() {
+    if (!panel.open || closing) return;
+    closing = true;
+    panel.classList.add("is-closing");
+    if (reduceMotion.matches || !sheet) {
+      finishClose();
+      return;
+    }
+    const onAnimationEnd = (event) => {
+      if (event && event.target !== sheet) return;
+      sheet.removeEventListener("animationend", onAnimationEnd);
+      finishClose();
+    };
+    sheet.addEventListener("animationend", onAnimationEnd);
+    closeTimer = window.setTimeout(() => {
+      sheet.removeEventListener("animationend", onAnimationEnd);
+      finishClose();
+    }, 460);
+  }
 
-      <p class="hint-line" id="day-hint"></p>
-      <p class="hint-line hint-warn" id="day-warning" hidden></p>
-      <div class="net-preview" id="day-preview"></div>
-      <p class="form-error" id="day-error" role="alert"></p>
+  closeButton?.addEventListener("click", closeSettings);
+  doneButton?.addEventListener("click", closeSettings);
+  panel.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeSettings();
+  });
+  panel.addEventListener("click", (event) => {
+    if (event.target === panel) closeSettings();
+  });
+  panel.addEventListener("close", () => {
+    closing = false;
+    panel.classList.remove("is-closing");
+  });
 
-      <footer class="modal-actions">
-        <button type="button" class="btn ghost danger" id="day-delete">删除</button>
-        <span class="spacer"></span>
-        <button type="button" class="btn ghost" data-action="close-dialog">取消</button>
-        <button type="submit" class="btn primary">保存</button>
-      </footer>
-    </form>
-  </dialog>
+  function syncState() {
+    if (!status) return;
+    const text = status.textContent || "";
+    status.dataset.state = /失败|错误|无法/.test(text)
+      ? "error"
+      : /同步中|保存中/.test(text)
+        ? "busy"
+        : /已同步|已连接/.test(text)
+          ? "online"
+          : "idle";
+  }
+  syncState();
+  if (status) {
+    new MutationObserver(syncState).observe(status, { childList: true, characterData: true, subtree: true });
+  }
 
-  <dialog class="modal modal-small" id="confirm-dialog" aria-labelledby="confirm-title">
-    <div class="modal-card">
-      <div class="confirm-icon" aria-hidden="true">
-        <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-      </div>
-      <h2 class="modal-title" id="confirm-title"></h2>
-      <p class="confirm-message" id="confirm-message"></p>
-      <footer class="modal-actions">
-        <button type="button" class="btn ghost" id="confirm-cancel">取消</button>
-        <button type="button" class="btn primary" id="confirm-ok">确定</button>
-      </footer>
-    </div>
-  </dialog>
-
-  <dialog class="modal modal-small" id="import-dialog" aria-labelledby="import-title">
-    <div class="modal-card">
-      <div class="confirm-icon" aria-hidden="true">
-        <svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg>
-      </div>
-      <h2 class="modal-title" id="import-title">导入备份</h2>
-      <p class="confirm-message" id="import-message"></p>
-      <p class="import-file" id="import-file-name"></p>
-      <footer class="modal-actions">
-        <button type="button" class="btn ghost" id="import-cancel">取消</button>
-        <button type="button" class="btn ghost danger" id="import-replace">覆盖导入</button>
-        <button type="button" class="btn primary" id="import-merge">合并导入</button>
-      </footer>
-    </div>
-  </dialog>
-
-
-  <dialog class="modal" id="sync-dialog" aria-labelledby="sync-title">
-    <form class="modal-card" id="sync-form" novalidate>
-      <header class="modal-head">
-        <div>
-          <p class="eyebrow">CLOUD SYNC</p>
-          <h2 class="modal-title" id="sync-title">云同步</h2>
-        </div>
-        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="关闭">
-          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
-        </button>
-      </header>
-
-      <p class="sync-lede">通过 Cloudflare Worker 同步到私有 GitHub 仓库。数据在本机用 AES-GCM 加密后再上传，Worker 与 GitHub 只看到密文。</p>
-      <div class="sync-dialog-status" id="sync-dialog-status" data-state="unconfigured">
-        <span class="sync-dot" aria-hidden="true"></span>
-        <span id="sync-dialog-status-text">未配置</span>
-      </div>
-
-      <div class="sync-fields">
-        <label class="field">
-          <span>Worker 地址</span>
-          <input type="url" id="sync-worker-url" placeholder="https://clockin-sync.example.workers.dev" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-        </label>
-        <label class="field">
-          <span>同步访问密钥</span>
-          <input type="password" id="sync-key" placeholder="Worker 的 SYNC_KEY" autocomplete="off">
-        </label>
-        <div class="sync-passphrase-fields" id="sync-passphrase-fields">
-          <label class="field">
-            <span>加密口令</span>
-            <input type="password" id="sync-passphrase" placeholder="至少 8 位" autocomplete="new-password">
-          </label>
-          <label class="field">
-            <span>确认加密口令</span>
-            <input type="password" id="sync-passphrase-confirm" placeholder="再输入一次" autocomplete="new-password">
-          </label>
-        </div>
-      </div>
-
-      <p class="hint-line" id="sync-hint">加密口令只保存在本机，Worker 和 GitHub 看不到明文。忘记口令后云端数据无法恢复。</p>
-      <p class="form-error" id="sync-error" role="alert"></p>
-
-      <footer class="modal-actions">
-        <button type="button" class="btn ghost danger" id="sync-disconnect" hidden>断开同步</button>
-        <span class="spacer"></span>
-        <button type="button" class="btn ghost" data-action="close-dialog">取消</button>
-        <button type="submit" class="btn primary" id="sync-save">启用云同步</button>
-      </footer>
-    </form>
-  </dialog>
-
-  <dialog class="modal modal-small" id="sync-conflict-dialog" aria-labelledby="sync-conflict-title">
-    <div class="modal-card">
-      <div class="confirm-icon" aria-hidden="true">
-        <svg class="icon" aria-hidden="true"><use href="#i-cloud"></use></svg>
-      </div>
-      <h2 class="modal-title" id="sync-conflict-title">同步冲突</h2>
-      <p class="confirm-message" id="sync-conflict-message"></p>
-      <p class="import-file" id="sync-conflict-detail"></p>
-      <footer class="modal-actions">
-        <button type="button" class="btn ghost" id="sync-conflict-later">稍后</button>
-        <span class="spacer"></span>
-        <button type="button" class="btn ghost" id="sync-conflict-remote">使用云端</button>
-        <button type="button" class="btn primary" id="sync-conflict-local">使用本机</button>
-      </footer>
-    </div>
-  </dialog>
-
-  <input type="file" id="import-file" accept=".csv,.json,text/csv,application/json" hidden>
-  <div class="toast-stack" id="toasts" role="status" aria-live="polite"></div>
-
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.2 5.2l1.6 1.6M17.2 17.2l1.6 1.6M18.8 5.2l-1.6 1.6M6.8 17.2l-1.6 1.6"/></symbol>
-    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.2 15.2A8.4 8.4 0 0 1 8.8 3.8 8.5 8.5 0 1 0 20.2 15.2Z"/></symbol>
-    <symbol id="i-install" viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M12 7v6m0 0 2.2-2.2M12 13l-2.2-2.2M9.5 19h5"/></symbol>
-    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4l10.2-10.2a2 2 0 0 0 0-2.8l-1.2-1.2a2 2 0 0 0-2.8 0L4 16v4Z"/><path d="m13.2 6.8 4 4"/></symbol>
-    <symbol id="i-umbrella" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 18 0Z"/><path d="M12 12v6.5a2 2 0 0 0 4 0"/></symbol>
-    <symbol id="i-login" viewBox="0 0 24 24"><path d="M14 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M3 12h11m0 0-4-4m4 4-4 4"/></symbol>
-    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h4"/><path d="M21 12H10m0 0 4-4m-4 4 4 4"/></symbol>
-    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
-    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0 4 4m-4-4-4 4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
-    <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 4v16M15 4v16"/></symbol>
-    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/></symbol>
-    <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
-    <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
-    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
-    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
-    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.5 4.5L18 9l-4.5 1.5L12 15l-1.5-4.5L6 9l4.5-1.5L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z"/></symbol>
-    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
-    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></symbol>
-    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-    <symbol id="i-coffee" viewBox="0 0 24 24"><path d="M4 8h13v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17M8 3.5c0 1-1 1.2-1 2.2M12 3.5c0 1-1 1.2-1 2.2"/></symbol>
-    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
-    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .8-7.92A6 6 0 0 0 6 9.5 4.5 4.5 0 0 0 7 18Z"/></symbol>
-    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/></symbol>
-  </svg>
-
-  <script type="module" src="./src/app.js"></script>
-</body>
-</html>
+  function syncOpenState() {
+    if (more) more.setAttribute("aria-expanded", String(panel.open));
+    if (panel.open && scrollArea) scrollArea.scrollTop = 0;
+  }
+  new MutationObserver(syncOpenState).observe(panel, { attributes: true, attributeFilter: ["open"] });
+  syncOpenState();
+})();
+</script>
+</body></html>
